@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='12' r='10' fill='%2322503a'/%3E%3Cpath d='M14 18h4v12h-4z' fill='%237a5a3a'/%3E%3C/svg%3E">
+<title>Our family tree</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f3f2ec;--ink:#1c2420;--mute:#5d665f;--panel:#fff;--line:#d9d6cc;--wire:#a39582;--hl:#1f63d1;--acc:#b4232a;--pri:#22503a;--onpri:#fff;--band:rgba(0,0,0,.025);--avl:36%;--brl:62%;--gnl:50%;--shadow:0 2px 6px rgba(30,30,20,.12);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121613;--ink:#e6ebe4;--mute:#9da69b;--panel:#1c221e;--line:#323b34;--wire:#6f6657;--hl:#86b4ff;--acc:#ff8a80;--pri:#8fd0a6;--onpri:#0d1a12;--band:rgba(255,255,255,.025);--avl:58%;--brl:46%;--gnl:42%;--shadow:0 2px 8px rgba(0,0,0,.5);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121613;--ink:#e6ebe4;--mute:#9da69b;--panel:#1c221e;--line:#323b34;--wire:#6f6657;--hl:#86b4ff;--acc:#ff8a80;--pri:#8fd0a6;--onpri:#0d1a12;--band:rgba(255,255,255,.025);--avl:58%;--brl:46%;--gnl:42%;--shadow:0 2px 8px rgba(0,0,0,.5);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
+[hidden]{display:none!important}
+#bar{position:absolute;z-index:6;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 8px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;background:var(--bg);border-bottom:1px solid var(--line)}
+h1{margin:0;font:600 24px/1.1 Literata,Georgia,serif}
+h1 small{font:400 13px Inter,sans-serif;color:var(--mute);margin-left:8px}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line);border-radius:999px;padding:0 16px;background:var(--panel);font-size:16px}
+.pill{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+.pill:hover{border-color:var(--ink)}
+.pill.pri{background:var(--pri);border-color:var(--pri);color:var(--onpri)}
+.pill.warn{color:var(--acc);border-color:var(--acc)}
+#legend{position:absolute;z-index:5;left:0;right:0;display:flex;gap:8px;overflow-x:auto;padding:8px 14px;scrollbar-width:none}
+#legend button{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:999px;border:2px solid hsl(var(--h) 45% var(--brl));background:var(--panel);cursor:pointer;font-weight:500}
+#legend i{width:12px;height:12px;border-radius:50%;background:hsl(var(--h) 50% var(--avl))}
+#legend small{color:var(--mute)}
+#legend button[aria-pressed=true]{background:hsl(var(--h) 50% var(--avl));color:#fff}
+#legend button[aria-pressed=true] small{color:inherit}
+#legend button[aria-pressed=true] i{background:#fff}
+#view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}
+#view.drag{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#bands{position:absolute;left:-20000px;width:40000px}
+#bands div{position:absolute;left:0;right:0;background:var(--band)}
+#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#wires path{fill:none;stroke:var(--wire);stroke-width:2;stroke-linejoin:round}
+#wires .pt{stroke:hsl(350 55% 55%);stroke-width:3}
+#wires .pt.fm{stroke:var(--wire);stroke-dasharray:6 5}
+#wires .off{opacity:.18}
+#wires .on{stroke:var(--hl);stroke-width:3.5}
+.p{position:absolute;width:156px;height:64px;display:flex;align-items:center;gap:9px;padding:6px 10px 6px 6px;border-radius:14px;border:2px solid hsl(var(--h) 40% var(--brl));background:var(--panel);box-shadow:var(--shadow);cursor:pointer;text-align:left;transition:opacity .2s}
+.p:hover{border-color:var(--ink)}
+.av{flex:none;width:44px;height:44px;border-radius:50%;background:hsl(var(--h) 50% var(--avl));color:#fff;display:grid;place-items:center;font:600 14px Inter,sans-serif;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.gone .av{background:hsl(var(--h) 12% var(--gnl))}
+.p b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:600 13.5px/1.2 Literata,Georgia,serif;overflow-wrap:anywhere}
+.p small{display:block;font-size:12px;line-height:1.3;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p.sel{border:3px solid var(--hl);box-shadow:0 0 0 5px color-mix(in srgb,var(--hl) 25%,transparent)}
+.p.kin{border-color:var(--hl)}
+.p.dim{opacity:.28}
+.p.hit{outline:3px dashed var(--hl);outline-offset:3px}
+.far .p{justify-content:center;padding:4px}
+.far .p .av,.far .p small{display:none}
+.far .p b{font-size:22px;text-align:center;-webkit-line-clamp:2}
+#gens{position:absolute;left:0;top:0;bottom:0;width:0;pointer-events:none;z-index:2}
+#gens div{position:absolute;left:8px;opacity:.92;transform:translateY(-50%);padding:2px 9px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-size:12px;color:var(--mute);white-space:nowrap}
+#gens b{font-weight:600;color:var(--ink)}
+#zoom{position:absolute;z-index:4;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px}
+#zoom button{width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:22px;box-shadow:var(--shadow)}
+#zoom #fit,#zoom #tlt{font-size:13px;font-weight:600}
+#zoom #tlt[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:var(--onpri)}
+#view{perspective:1300px}
+#tilt{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.3,.7,.2,1)}
+#world,#cards{transform-style:preserve-3d}
+#cards{position:absolute;left:0;top:0}
+.p{transform-origin:50% 100%;transition:opacity .2s,transform .8s cubic-bezier(.3,.7,.2,1)}
+.tilted #tilt{transform:rotateX(50deg)}
+.tilted .p{transform:rotateX(-50deg);box-shadow:0 10px 18px rgba(20,20,10,.22)}
+.tilted #gens{display:none}
+#wgens div{position:absolute;left:-190px;width:160px;text-align:right;font:600 22px/1 Literata,Georgia,serif;color:var(--mute);opacity:0;transition:opacity .5s}
+#wgens small{display:block;font:400 15px Inter,sans-serif;margin-top:4px}
+.tilted #wgens div{opacity:1}
+#hint{position:absolute;z-index:3;left:14px;right:80px;bottom:calc(18px + env(safe-area-inset-bottom,0px));font-size:13px;color:var(--mute);pointer-events:none}
+#status{position:absolute;z-index:7;left:50%;transform:translateX(-50%);bottom:calc(70px + env(safe-area-inset-bottom,0px));font-size:13px;padding:6px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+#status.err{color:var(--acc);border-color:var(--acc)}
+#card{position:absolute;z-index:6;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(390px,calc(100% - 24px));max-height:calc(100% - 150px);overflow:auto;padding:18px;border-radius:20px;background:var(--panel);border:1px solid var(--line);box-shadow:0 14px 40px rgba(15,20,10,.25)}
+.top{display:flex;gap:12px;align-items:center;padding-right:36px}
+.top .av{width:56px;height:56px;font-size:18px}
+#card h2{margin:0;font:600 22px/1.15 Literata,Georgia,serif;overflow-wrap:anywhere}
+.yrs{color:var(--mute);font-size:14px}
+.note{margin:12px 0 4px;overflow-wrap:anywhere;white-space:pre-wrap}
+.rel{margin-top:10px;font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;cursor:pointer;color:var(--ink)}
+.chips button:hover{border-color:var(--ink)}
+.key{margin-top:12px;font-size:13px;color:var(--mute);display:flex;gap:8px;align-items:center}
+.key i{flex:none;width:22px;height:4px;border-radius:2px;background:var(--hl)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.gal{display:flex;gap:8px;overflow-x:auto;margin-top:12px;padding-bottom:4px}
+.gal button{flex:none;width:72px;height:72px;padding:0;border-radius:12px;border:1px solid var(--line);overflow:hidden;cursor:pointer;background:var(--line)}
+.gal img{width:100%;height:100%;object-fit:cover;display:block}
+#close{position:absolute;right:8px;top:8px;width:44px;height:44px;border-radius:50%;border:0;background:transparent;font-size:24px;cursor:pointer;color:var(--mute)}
+#lb{position:absolute;inset:0;z-index:12;display:grid;grid-template-rows:1fr auto;gap:12px;padding:16px;background:rgba(8,12,6,.88)}
+#lb img{max-width:100%;max-height:100%;margin:auto;object-fit:contain;border-radius:12px}
+#lb .acts{justify-content:center;border:0;margin:0;padding:0}
+#empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;z-index:4}
+.seed{max-width:420px;text-align:center;padding:28px;border-radius:24px;background:var(--panel);border:1px solid var(--line);box-shadow:0 14px 40px rgba(15,20,10,.2)}
+.seed h2{margin:0 0 8px;font:600 30px/1.1 Literata,Georgia,serif}
+.seed p{margin:0 0 18px;color:var(--mute)}
+.seed .acts{justify-content:center;border:0;margin:0;padding:0}
+.dlg{position:absolute;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:rgba(10,15,8,.5)}
+.box{width:min(460px,100%);max-height:100%;overflow:auto;padding:22px;border-radius:22px;background:var(--panel);border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.box h2{margin:0 0 8px;font:600 22px/1.25 Literata,Georgia,serif}
+.box .sub{margin:0 0 16px;color:var(--mute);font-size:14px}
+.box .ok{margin:0 0 8px;color:var(--pri);font-weight:500}
+.box label{display:block;font-size:13px;color:var(--mute);margin-bottom:12px}
+.box input,.box textarea,.box select{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:16px;color:var(--ink)}
+.box textarea{resize:vertical}
+.box .chips{margin:0 0 14px}
+.box .chips button{white-space:normal;text-align:left}
+.box .how{margin:0 0 16px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);font-size:13px;color:var(--mute)}
+.box .acts{justify-content:flex-end;border:0;margin:4px 0 0;padding:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#wiz{z-index:11}
+@media (max-width:640px){
+  #gens div{left:4px;font-size:11px;padding:1px 7px} #gens .y{display:none}
+  h1{font-size:20px} h1 small{display:none}
+  #bar .pill{min-height:40px;padding:0 12px}
+  input[type=search]{flex:1 1 120px;width:auto;height:40px}
+  #card{left:8px;right:8px;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:55%}
+  #card:not([hidden])~#zoom,#card:not([hidden])~#hint{display:none}
+}
+@media (min-width:641px){#card:not([hidden])~#zoom{right:418px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.locked #bar,.locked #view,.locked #zoom,.locked #hint,.locked #legend{display:none}
+#login{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:var(--bg);overflow:auto}
+#login h1{font-size:30px;margin-bottom:8px}
+#login .pill{width:100%;min-height:50px;font-size:17px}
+#login .chk{display:flex;gap:10px;align-items:center;min-height:32px;font-size:15px;color:var(--ink)}
+#login .chk input{width:20px;height:20px;margin:0}
+.err{color:var(--acc)}
+#lmsg{margin:0 0 12px;font-weight:500}
+.acts.sub{border:0;padding-top:0;margin-top:8px}
+.box label{font-size:14px}
+.hist{list-style:none;margin:0 0 16px;padding:0}
+.hist li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+.hist b{display:block;font-weight:500;overflow-wrap:anywhere}
+.hist small{display:block;color:var(--mute);font-size:13px}
+.hist small.err{color:var(--acc)}
+.hist .pill{flex:none}
+</style>
+</head>
+<body class="locked">
+<div id="login" hidden>
+  <div class="box">
+    <h1>Our family tree</h1>
+    <p id="lmsg" class="err" role="alert" hidden></p>
+    <form id="lf">
+      <p class="sub">Enter the family password to see and edit the tree. This device will remember it.</p>
+      <label>Family password<input name="password" type="password" autocomplete="current-password" autocapitalize="none" required></label>
+      <label class="chk"><input type="checkbox" id="showpw">Show password</label>
+      <label>Your name (optional)<input name="who" maxlength="40" autocomplete="given-name" placeholder="so we know who added what"></label>
+      <button class="pill pri">Open the family tree</button>
+    </form>
+  </div>
+</div>
+<main id="view">
+  <div id="tilt"><div id="world"><div id="bands"></div><div id="wgens"></div><svg id="wires"></svg><div id="cards"></div></div></div>
+  <div id="gens"></div>
+</main>
+<header id="bar">
+  <h1>Our family tree<small id="count"></small></h1>
+  <div class="ctl">
+    <input id="find" type="search" placeholder="Find someone" aria-label="Find someone">
+    <button class="pill pri" id="guide">Guided questions</button>
+    <button class="pill" id="menu">Menu</button>
+  </div>
+</header>
+<nav id="legend" aria-label="Family lines" hidden></nav>
+<div id="hint">Tap anyone to see their line · drag to move · pinch or scroll to zoom · 3D tilts the tree</div>
+<aside id="card" hidden></aside>
+<div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="fit" aria-label="Show the whole tree">All</button><button id="tlt" aria-pressed="false" aria-label="Tilt into 3D">3D</button></div>
+<div id="status" role="status" hidden></div>
+<div id="empty" hidden>
+  <div class="seed">
+    <h2>Plant your tree</h2>
+    <p id="seedP">Start with anyone in the family, then grow in every direction: parents, partners, children, siblings.</p>
+    <div class="acts">
+      <button class="pill pri" id="seedGuide">Answer a few questions</button>
+      <button class="pill" id="seedFirst">Add the first person</button>
+      <button class="pill" id="seedRestore">Load a backup</button>
+    </div>
+  </div>
+</div>
+<div id="lb" hidden><img alt="" id="lbImg"><div class="acts" id="lbActs"></div></div>
+<input type="file" id="picker" accept="image/*" multiple hidden>
+<input type="file" id="restore" accept=".json,application/json" hidden>
+<div id="wiz" class="dlg" hidden><div id="wz" class="box" role="dialog" aria-modal="true"></div></div>
+<div id="modal" class="dlg" hidden>
+  <form id="pf" class="box" autocomplete="off">
+    <h2 id="mt"></h2>
+    <label>Full name<input id="f_name" name="name" required maxlength="80"></label>
+    <label>Maiden or birth name<input id="f_maiden" name="maiden" maxlength="80" placeholder="only if different from the name above"></label>
+    <div class="row">
+      <label>Born (year)<input id="f_born" name="born" maxlength="12" inputmode="numeric"></label>
+      <label>Died (year)<input id="f_died" name="died" maxlength="12" inputmode="numeric" placeholder="blank if living"></label>
+    </div>
+    <label>Their story<textarea id="f_note" name="note" rows="4" maxlength="4000" placeholder="Where they lived, what they loved, a favorite memory…"></textarea></label>
+    <div class="acts"><button type="button" class="pill" id="cancel">Cancel</button><button class="pill pri">Save</button></div>
+  </form>
+</div>
+
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

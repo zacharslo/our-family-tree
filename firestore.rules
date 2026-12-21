@@ -1,0 +1,57 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Only the shared family account gets in. Other accounts, if anyone ever
+    // manages to create one, can neither read nor write.
+    function family() {
+      return request.auth != null
+        && request.auth.token.email == 'family@example.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function text(d, key, max) {
+      return !(key in d) || (d[key] is string && d[key].size() <= max);
+    }
+
+    function validPerson(d) {
+      return d.keys().hasOnly(['name', 'born', 'died', 'note', 'maiden', 'parent', 'parent2', 'spouse', 'solo', 'former', 'photos'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && text(d, 'born', 12) && text(d, 'died', 12) && text(d, 'note', 4000) && text(d, 'maiden', 80)
+        && text(d, 'parent', 40) && text(d, 'parent2', 40) && text(d, 'spouse', 40)
+        && (!('solo' in d) || d.solo == 1) && (!('former' in d) || d.former == 1)
+        && (!('photos' in d) || (d.photos is list && d.photos.size() <= 60));
+    }
+
+    function validImage(d, max) {
+      return d.keys().hasOnly(['d'])
+        && d.d is string && d.d.size() <= max && d.d.matches('data:image/jpeg;base64,.*');
+    }
+
+    match /people/{id} {
+      allow read, delete: if family();
+      allow create, update: if family() && validPerson(request.resource.data);
+    }
+
+    // Photos are never overwritten or erased, so undo can always bring them back.
+    match /photos/{id} {
+      allow read: if family();
+      allow create: if family() && validImage(request.resource.data, 700000);
+    }
+    match /thumbs/{id} {
+      allow read: if family();
+      allow create: if family() && validImage(request.resource.data, 60000);
+    }
+
+    // The change history can be added to, never edited.
+    match /history/{id} {
+      allow read: if family();
+      allow create: if family()
+        && request.resource.data.keys().hasOnly(['at', 'by', 'changes'])
+        && request.resource.data.at == request.time
+        && request.resource.data.by is string && request.resource.data.by.size() <= 40
+        && request.resource.data.changes is list;
+    }
+  }
+}
