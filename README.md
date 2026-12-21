@@ -21,5 +21,8 @@ Nothing in the tree is lost.
 
 ## Develop
 
+When you change `app.js` or `config.js`, raise the `?v=` number where it is loaded
+(`index.html` and the top of `app.js`) so browsers fetch the new copy.
+
 `npm install`, then `npm test` runs the security-rule and browser tests on local
 Firebase emulators (needs Java). `npm run build` rebuilds `vendor/firebase.js`.

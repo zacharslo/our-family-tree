@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js';
+import { firebaseConfig, familyEmail } from './config.js?v=2';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
