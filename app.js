@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js?v=2';
+import { firebaseConfig, familyEmail } from './config.js?v=3';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -20,8 +20,8 @@ const stepKidsOf = p => { const ps = curPartners(p); return PEOPLE.filter(x => {
 const stepParentsOf = p => { const r = realParents(p), out = []; r.forEach(a => curPartners(a).forEach(x => { if (!r.includes(x) && !out.includes(x)) out.push(x); })); return out; };
 const pset = x => realParents(x).map(y => y.id).sort().join('|');
 const sibsOf = p => { const k = pset(p); return k ? PEOPLE.filter(x => x.id !== p.id && pset(x) === k) : []; };
-const house = x => { const st = new Set(); realParents(x).forEach(a => { st.add(a.id); curPartners(a).forEach(b => st.add(b.id)); }); return st; };
-const halfOf = p => { const full = sibsOf(p), h = house(p); return h.size ? PEOPLE.filter(x => x.id !== p.id && !full.includes(x) && [...house(x)].some(i => h.has(i))) : []; };
+const halfOf = p => { const r = realParents(p), full = sibsOf(p); return PEOPLE.filter(x => x.id !== p.id && !full.includes(x) && realParents(x).some(y => r.includes(y))); };
+const stepSibsOf = p => { const r = realParents(p), near = r.flatMap(curPartners); return PEOPLE.filter(x => { const q = realParents(x); return x.id !== p.id && !q.some(y => r.includes(y)) && q.some(y => near.includes(y)); }); };
 const yr = s => { const m = /\d{4}/.exec(s || ''); return m ? +m[0] : null; };
 const byBorn = (a, b) => (yr(a.born) || 9999) - (yr(b.born) || 9999);
 const initials = n => (n.replace(/\(.*?\)/g, '').trim().split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('') || '?').toUpperCase();
@@ -168,11 +168,12 @@ const cxOf = p => pos[p.id].x + CW / 2;
 function paintState() {
   const qy = $('#find').value.trim().toLowerCase();
   kin = sel && byId[sel] ? new Set([sel, ...ancestors(byId[sel]), ...descendants(byId[sel]), ...spousesOf(byId[sel]).map(x => x.id)]) : null;
+  const step = new Set(kin ? [...stepParentsOf(byId[sel]), ...stepKidsOf(byId[sel])].map(x => x.id).filter(i => !kin.has(i)) : []);
   Object.entries(cards).forEach(([id, c]) => {
     const p = byId[id], hit = qy && (p.name + ' ' + (p.maiden || '') + ' ' + (p.note || '')).toLowerCase().includes(qy);
     c.classList.toggle('sel', id === sel); c.classList.toggle('kin', !!kin && kin.has(id) && id !== sel);
-    c.classList.toggle('hit', !!hit);
-    c.classList.toggle('dim', kin ? !kin.has(id) : (!!qy && !hit) || (!!fcs && BR[id] !== fcs));
+    c.classList.toggle('hit', !!hit); c.classList.toggle('step', step.has(id));
+    c.classList.toggle('dim', kin ? !kin.has(id) && !step.has(id) : (!!qy && !hit) || (!!fcs && BR[id] !== fcs));
   });
   wireList.forEach(w => {
     const on = kin && w.ids.every(i => kin.has(i)) && (w.cls || kin.has(w.ids[0]) && (w.ids[0] === sel || descendants(byId[sel]).has(w.ids[0]) || ancestors(byId[sel]).has(w.ids[1]) || w.ids.slice(1).includes(sel)));
@@ -280,8 +281,9 @@ function select(id, keepCam) {
   t.append(el('h2', '', p.name), ...(p.maiden ? [el('div', 'yrs', `née ${p.maiden}`)] : []), ...(years(p) ? [el('div', 'yrs', years(p))] : [])); top.append(av, t);
   c.append(x, top); if (p.note) c.append(el('p', 'note', p.note));
   if ((p.photos || []).length) { const g = el('div', 'gal'); p.photos.forEach((pid, i) => { const b = el('button'), im = el('img'); im.alt = ''; showPhoto(im, pid, 'thumbs'); b.type = 'button'; b.setAttribute('aria-label', `Open photo ${i + 1} of ${p.name}`); b.append(im); b.onclick = () => openLb(p.id, i); g.append(b); }); c.append(g); }
-  [relBlock('Child of', realParents(p)), relBlock('Step-parent', stepParentsOf(p)), ...partnerBlocks(p), relBlock('Siblings', sibsOf(p).sort(byBorn)), relBlock('Half- and step-siblings', halfOf(p)), ...childBlocks(p)].forEach(b => b && c.append(b));
+  [relBlock('Child of', realParents(p)), relBlock('Step-parent', stepParentsOf(p)), ...partnerBlocks(p), relBlock('Siblings', sibsOf(p).sort(byBorn)), relBlock('Half-siblings', halfOf(p).sort(byBorn)), relBlock('Step-siblings', stepSibsOf(p).sort(byBorn)), ...childBlocks(p)].forEach(b => b && c.append(b));
   const k = el('div', 'key'); k.append(el('i'), el('span', '', `Blue lines show ${first(p)}’s direct ancestors and descendants.`)); c.append(k);
+  if (stepParentsOf(p).length || stepKidsOf(p).length) { const d = el('div', 'key'); d.append(el('i', 'dash'), el('span', '', 'Dashed cards are step-parents and step-children.')); c.append(d); }
   const a = el('div', 'acts'), more = el('div', 'acts sub'), adder = box => (txt, fn, cls) => { const b = el('button', 'pill' + (cls ? ' ' + cls : ''), txt); b.type = 'button'; b.onclick = fn; box.append(b); return b; };
   const add = adder(a), extra = adder(more);
   add('Edit details', () => openForm({mode: 'edit', id}), 'pri');
@@ -291,6 +293,8 @@ function select(id, keepCam) {
   mb.setAttribute('aria-expanded', String(moreOpen)); more.hidden = !moreOpen;
   extra('Guided questions', () => wizOpen(id));
   extra('Change parents or partner', () => famOpen(id));
+  if (stepChoices(p).length) extra('Parent or step-parent?', () => stepOpen(id));
+  extra('Merge with a duplicate', () => mergePick(id));
   if (p.spouse) extra(p.former ? 'Mark as current partner' : 'Mark as former partner', () => { if (p.former) delete p.former; else p.former = 1; commit([p]); refresh(); select(id, true); });
   const n = removal(p).length, d = extra(n > 1 ? `Delete ${n} people` : 'Delete', () => { if (!d.dataset.arm) { d.dataset.arm = 1; d.textContent = n > 1 ? `Yes, delete all ${n}` : 'Yes, delete'; return; } removePeople(removal(p)); }, 'warn');
   c.append(a, more);
@@ -304,6 +308,8 @@ function relativeFlow(id) {
     ['Brother or sister', go(() => openForm({mode: 'add', rel: 'sibling', of: id}))]];
   if (!p.parent) ch.push(['Parent', go(() => openForm({mode: 'add', rel: 'parent', of: id}))]);
   else if (realParents(p).length === 1) ch.push(['Other parent', go(() => openForm({mode: 'add', rel: 'parent2', of: id}))]);
+  if (realParents(p).length) ch.push(['Half-brother or half-sister', () => addHalfSibling(id)], ['Step-brother or step-sister', () => addStepSibling(id)], ['Step-parent', () => addStepParent(id)]);
+  if (curPartners(p).length) ch.push(['Stepchild', () => addStepChild(id)]);
   wizShow({h: `Who do you want to add for ${first(p)}?`, chips: ch, btns: [['Cancel', wizClose]]});
 }
 function closeCard(quiet) { if (!sel) return; sel = null; $('#card').hidden = true; $('#hint').hidden = false; paintState(); }
@@ -312,7 +318,7 @@ function closeCard(quiet) { if (!sel) return; sel = null; $('#card').hidden = tr
 let ctx = null;
 function openForm(c) {
   ctx = c; const f = $('#pf'), p = c.mode === 'edit' ? byId[c.id] : null, of = c.of && byId[c.of];
-  $('#mt').textContent = p ? `Edit ${p.name}` : c.rel === 'first' ? 'Add the first person' : c.rel === 'child' ? `Add a child of ${of.name}` : c.rel === 'partner' ? `Add a partner for ${of.name}` : c.rel === 'sibling' ? `Add a sibling of ${of.name}` : `Add ${c.rel === 'parent2' ? 'the other' : 'a'} parent of ${of.name}`;
+  $('#mt').textContent = p ? `Edit ${p.name}` : c.ex && c.ex.as ? c.ex.as : c.rel === 'first' ? 'Add the first person' : c.rel === 'child' ? `Add a child of ${of.name}` : c.rel === 'partner' ? `Add a partner for ${of.name}` : c.rel === 'sibling' ? `Add a sibling of ${of.name}` : `Add ${c.rel === 'parent2' ? 'the other' : 'a'} parent of ${of.name}`;
   f.name.value = p ? p.name : ''; f.maiden.value = p ? p.maiden || '' : ''; f.born.value = p ? p.born || '' : ''; f.died.value = p ? p.died || '' : ''; f.note.value = p ? p.note || '' : '';
   c.was = p ? {name: p.name, maiden: p.maiden || '', born: p.born || '', died: p.died || '', note: p.note || ''} : null;
   $('#modal').hidden = false; f.name.focus();
@@ -344,7 +350,7 @@ function removePeople(ids) {
 function addRel(rel, of, v, ex) {
   const o = byId[of], np = {id: newId(), name: v.name, born: v.born || '', died: v.died || '', note: v.note || ''}, ops = [np]; if (v.maiden) np.maiden = v.maiden;
   if (rel === 'child') { np.parent = o.id; if (ex.parent2) np.parent2 = ex.parent2; }
-  if (rel === 'partner') { const ss = spousesOf(o); np.spouse = o.id; if (ss.length === 1) PEOPLE.filter(x => x.parent === o.id && !x.parent2 && !x.solo).forEach(x => { x.parent2 = ss[0].id; ops.push(x); }); }
+  if (rel === 'partner') { const ss = spousesOf(o); np.spouse = o.id; if (ss.length === 1) PEOPLE.filter(x => x.parent === o.id && !x.parent2 && !x.solo).forEach(x => { x.parent2 = ss[0].id; ops.push(x); }); else if (ex.step && !ss.length) PEOPLE.filter(x => x.parent === o.id && !x.parent2 && !x.solo).forEach(x => { x.parent2 = '-'; ops.push(x); }); }
   if (rel === 'sibling') { ensureParent(of, ops); np.parent = o.parent; if (o.parent2) np.parent2 = o.parent2; if (o.solo) np.solo = 1; }
   if (rel === 'parent') { o.parent = np.id; ops.push(o); }
   if (rel === 'parent2') { const a = byId[o.parent] || realParents(o)[0]; if (curPartners(a).length) np.former = 1; np.spouse = a.id; o.parent2 = np.id; delete o.solo; ops.push(o); const ss = spousesOf(a); if (ss.length === 1) PEOPLE.filter(x => x !== o && x.parent === a.id && !x.parent2 && !x.solo).forEach(x => { x.parent2 = ss[0].id; ops.push(x); }); else if (!ss.length) PEOPLE.filter(x => x !== o && x.parent === a.id && !x.parent2 && !x.solo).forEach(x => { x.parent2 = '-'; ops.push(x); }); }
@@ -358,12 +364,13 @@ function ensureParent(of, ops) {
 function kidChoices(id) {
   const o = byId[id], ss = spousesOf(o), on = first(o);
   if (ss.length === 0 || (!o.spouse && ss.length < 2)) return null;
-  return ss.map(x => [`${on} and ${fnL(x, ss)}’s child`, {parent2: x.id}]).concat([[`${on}’s child, other parent not in the tree`, {parent2: '-'}]]);
+  return ss.map(x => [`${on} and ${fnL(x, ss)}’s child`, {parent2: x.id}]).concat([[`${on}’s child with someone not in the tree`, {parent2: '-'}]]);
 }
 function addChildFlow(id) {
   const ch = kidChoices(id); if (!ch) return openForm({mode: 'add', rel: 'child', of: id});
   wizShow({h: 'Whose child is this?', chips: ch.map(([t, ex]) => [t, () => { wizClose(); openForm({mode: 'add', rel: 'child', of: id, ex}); }]), btns: [['Cancel', wizClose]]});
 }
+const pickField = (w, lab, opts, cur) => { const l = el('label', '', lab), sl = el('select'); opts.forEach(([t, v]) => { const o = el('option', '', t); o.value = v; sl.append(o); }); sl.value = cur; l.append(sl); w.append(l); return sl; };
 // change family links: re-point a person's parents or partner without deleting anyone
 function belowSet(p) {
   const st = new Set([p.id]); let grew = true; const add = id => { if (id && !st.has(id)) { st.add(id); grew = true; } };
@@ -375,7 +382,7 @@ function famOpen(id) {
   const p = byId[id]; if (!p) return;
   const bad = belowSet(p), w = $('#wz'); w.replaceChildren(); $('#wiz').hidden = false;
   w.append(el('h2', '', `Change ${first(p)}’s family links`), el('p', 'sub', 'Fix who someone’s parents or partner are. Nobody is deleted.'));
-  const field = (lab, opts, cur) => { const l = el('label', '', lab), sl = el('select'); opts.forEach(([t, v]) => { const o = el('option', '', t); o.value = v; sl.append(o); }); sl.value = cur; l.append(sl); w.append(l); return sl; };
+  const field = (lab, opts, cur) => pickField(w, lab, opts, cur);
   const po = [], byName = (a, b) => a.name.localeCompare(b.name), pairs = new Set();
   PEOPLE.filter(A => !bad.has(A.id)).sort(byName).forEach(A => {
     spousesOf(A).filter(B => !bad.has(B.id)).forEach(B => { const kk = [A.id, B.id].sort().join('|'); if (pairs.has(kk)) return; pairs.add(kk); po.push({t: `${A.name} and ${B.name}`, d: {parent: A.id, parent2: B.id}, k: kk}); });
@@ -399,6 +406,170 @@ function famOpen(id) {
     wizClose(); if (byId[id]) select(id, true);
   };
   a.append(b1, b2); w.append(a);
+}
+
+// ---- half or step: which of a couple are someone's parents
+// A step-parent is never written down: it is the current partner of a parent who isn't a parent themselves.
+function stepChoices(p) {
+  const r = realParents(p), says = (a, b) => [`${first(a)} is ${first(p)}’s parent, ${first(b)} is the step-parent`, [a.id]], both = (a, b) => [`${first(a)} and ${first(b)} are both ${first(p)}’s parents`, [a.id, b.id]];
+  if (r.length === 2) return curPartners(r[0]).includes(r[1]) ? [both(...r), says(r[0], r[1]), says(r[1], r[0])] : [];
+  return r.length ? curPartners(r[0]).flatMap(s => [says(r[0], s), says(s, r[0]), both(r[0], s)]) : [];
+}
+function stepOpen(id) {
+  const p = byId[id], now = pset(p), sibs = sibsOf(p).sort(byBorn).map(x => x.id);
+  const save = (who, ids) => { const ops = who.map(i => byId[i]).filter(Boolean); if (ids.some(i => !byId[i])) { wizClose(); return setStatus('Someone else just removed this person.', true); } ops.forEach(x => { x.parent = ids[0]; x.parent2 = ids[1] || '-'; delete x.solo; }); wizClose(); commit(ops); refresh(); if (byId[id]) select(id, true); };
+  const picked = ids => {
+    if (ids.slice().sort().join('|') === now) return wizClose();
+    if (!sibs.length) return save([id], ids);
+    wizShow({h: 'Is the same true for the others?', sub: `${sibs.map(i => byId[i] && byId[i].name).filter(Boolean).join(', ')} ${sibs.length > 1 ? 'have' : 'has'} the same parents as ${first(p)} right now.`, chips: [[sibs.length > 1 ? 'Yes, change all of them' : 'Yes, change both', () => save([id, ...sibs], ids)], [`No, only ${first(p)}`, () => save([id], ids)]], btns: [['Cancel', wizClose]]});
+  };
+  wizShow({h: `Who are ${first(p)}’s parents?`, sub: 'Half- and step-brothers and sisters are worked out from this.', chips: stepChoices(p).map(([t, ids]) => [ids.slice().sort().join('|') === now ? t + ' (now)' : t, () => picked(ids)]), btns: [['Cancel', wizClose]]});
+}
+// ask only when there is more than one answer
+function choose(h, list, label, then) { if (list.length === 1) return then(list[0]); wizShow({h, chips: list.map(x => [label(x), () => then(x)]), btns: [['Cancel', wizClose]]}); }
+const addForm = (rel, of, ex) => { wizClose(); openForm({mode: 'add', rel, of, ex}); };
+function addStepChild(id) { const p = byId[id]; choose(`Whose child is ${first(p)}’s stepchild?`, curPartners(p), x => x.name, s => addForm('child', s.id, {parent2: '-', as: `Add a stepchild of ${p.name}`})); }
+function addStepParent(id) { const p = byId[id]; choose('Whose partner is the step-parent?', realParents(p), x => x.name, a => addForm('partner', a.id, {step: 1, as: `Add a step-parent of ${p.name}`})); }
+function addStepSibling(id) {
+  const p = byId[id], st = stepParentsOf(p);
+  if (!st.length) return wizShow({h: `Add ${first(p)}’s step-parent first`, sub: 'A step-brother or step-sister is the child of a step-parent.', btns: [['Cancel', wizClose], ['Add a step-parent', () => addStepParent(id), 'pri']]});
+  choose('Whose child are they?', st, x => x.name, s => addForm('child', s.id, {parent2: '-', as: `Add a step-sibling of ${p.name}`}));
+}
+function addHalfSibling(id) {
+  const p = byId[id], r = realParents(p);
+  // with one known parent, a half-sibling would look the same as a full one
+  if (r.length < 2) return wizShow({h: `Add ${first(p)}’s other parent first`, sub: 'Half-brothers and half-sisters share one parent, so the tree needs to know both.', btns: [['Cancel', wizClose], ['Add the other parent', () => addForm('parent2', id), 'pri']]});
+  choose('Which parent do they share?', r, x => x.name, a => {
+    const as = `Add a half-sibling of ${p.name}`, others = spousesOf(a).filter(x => !r.includes(x));
+    choose('Who is their other parent?', [...others, null], x => x ? x.name : 'Someone not in the tree', b => addForm('child', a.id, {parent2: b ? b.id : '-', as}));
+  });
+}
+
+// ---- merging two entries for the same person
+const words = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/\p{L}{2,}/gu) || [];
+const nameWords = p => new Set(words(p.name + ' ' + (p.maiden || '')));
+// how likely two entries are the same person: names, birth or married names, and years
+function alike(a, b) {
+  const A = nameWords(a), B = nameWords(b), fa = [...A][0], fb = [...B][0]; let n = B.has(fa) || A.has(fb) ? 3 : 0;
+  n += Math.min(2, [...A].filter(w => B.has(w)).length - (n ? 1 : 0)); if (words(a.name).join(' ') === words(b.name).join(' ')) n += 2;
+  const by = yr(a.born) && yr(b.born) ? Math.abs(yr(a.born) - yr(b.born)) : null, dy = yr(a.died) && yr(b.died) ? Math.abs(yr(a.died) - yr(b.died)) : null;
+  if (by != null) n += by === 0 ? 3 : by <= 2 ? 1 : by <= 10 ? -1 : -4;
+  if (dy != null) n += dy === 0 ? 2 : dy > 15 ? -2 : 0;
+  return n;
+}
+const mergeable = (a, b) => a !== b && !spousesOf(a).includes(b) && !ancestors(a).has(b.id) && !ancestors(b).has(a.id) && !kidsOf(a).some(k => realParents(k).includes(b));
+function entry(p) {
+  const r = realParents(p), s = spousesOf(p), k = kidsOf(p), nm = l => l.map(x => x.name).join(' and ');
+  return [p.name, years(p), r.length ? 'child of ' + nm(r) : s.length ? 'partner of ' + nm(s) : k.length ? 'parent of ' + k[0].name : ''].filter(Boolean).join(', ');
+}
+function mergePick(id) {
+  const p = byId[id], all = PEOPLE.filter(x => mergeable(p, x)), near = all.map(x => [alike(p, x), x]).filter(x => x[0] >= 4).sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
+  wizShow({h: `Who is the same person as ${first(p)}?`, sub: near.length ? 'These look most alike. You can also choose anyone from the list.' : 'Choose the other entry for this person.', chips: near.map(x => [entry(x), () => mergeStart(id, x.id)]), btns: [['Cancel', wizClose]]});
+  const sl = pickField($('#wz'), 'Everyone', [['Choose…', ''], ...all.sort((a, b) => a.name.localeCompare(b.name)).map(x => [entry(x), x.id])], ''); $('#wz .acts').before(sl.parentNode);
+  sl.onchange = () => sl.value && mergeStart(id, sl.value);
+}
+function dupesOpen() {
+  const out = []; PEOPLE.forEach((a, i) => PEOPLE.slice(i + 1).forEach(b => { const n = alike(a, b); if (n >= 6 && mergeable(a, b)) out.push([n, a, b]); }));
+  out.sort((a, b) => b[0] - a[0]);
+  wizShow({h: 'Is anyone in the tree twice?', sub: out.length ? 'These entries look alike. Tap a pair to compare them. Nothing changes until you confirm.' : 'No two entries look alike. If you know of one, tap that person, then More…, then Merge with a duplicate.', chips: out.slice(0, 20).map(([, a, b]) => [`${entry(a)} / ${entry(b)}`, () => mergeStart(a.id, b.id)]), btns: [['Close', wizClose]]});
+}
+// The whole merge is worked out first (this person, then partners, parents and children who also look doubled) and saved as one change.
+let mg = null;
+const FIELDS = [['name', 'Name to show'], ['maiden', 'Maiden or birth name'], ['born', 'Born'], ['died', 'Died']];
+const rep = id => { while (mg.into[id]) id = mg.into[id]; return id; };
+const reps = ids => [...new Set(ids.map(rep))];
+const pairKey = (a, b) => [a, b].sort().join('|');
+function mergeStart(a, b) { mg = {into: {}, picks: [], asked: new Set(), queue: [[a, b]], par: {}}; mergeNext(); }
+function mergeNext() {
+  while (mg.queue.length) { const [a, b] = mg.queue.shift(), k = pairKey(a, b); if (!byId[a] || !byId[b]) return mergeStop('Someone else just changed these entries. Please start again.'); if (rep(a) === rep(b) || mg.asked.has(k)) continue; mg.asked.add(k); return mergeAsk(a, b); }
+  // two entries can each have their own parents: find out whether those are the same people, or which are right
+  const kept = [...new Set(Object.keys(mg.into).map(rep))];
+  for (const k of kept) {
+    if (mg.par[k]) continue;
+    const sets = []; PEOPLE.filter(p => rep(p.id) === k).forEach(p => { const s = reps(realParents(p).map(x => x.id)); if (s.length && !sets.some(t => s.every(i => t.includes(i)))) { for (let i = sets.length; i--;) if (sets[i].every(j => s.includes(j))) sets.splice(i, 1); sets.push(s); } });
+    if (sets.length < 2) { mg.par[k] = sets[0] || []; continue; }
+    const [l, r] = [sets[0].filter(i => !sets[1].includes(i)), sets[1].filter(i => !sets[0].includes(i))];
+    if (l.length === 1 && r.length === 1 && !mg.asked.has(pairKey(l[0], r[0])) && mergeable(byId[l[0]], byId[r[0]])) { mg.queue.push([l[0], r[0]]); return mergeNext(); }
+    const all = [...new Set(sets.flat())], nm = s => s.map(i => byId[i].name).join(' and '), opts = all.length === 2 ? [all, ...sets] : sets;
+    return wizShow({h: `Who are ${first(byId[k])}’s parents?`, sub: 'The two entries have different parents. If they are the same couple entered twice, cancel and merge the parents first.', chips: opts.map(s => [nm(s), () => { mg.par[k] = s; mergeNext(); }]), btns: [['Cancel', wizClose]]});
+  }
+  mergeConfirm(kept);
+}
+const mergeStop = t => { mg = null; wizShow({h: 'These can’t be merged', sub: t, btns: [['Close', wizClose, 'pri']]}); };
+function mergeAsk(a, b) {
+  const A = byId[a], B = byId[b], start = !mg.picks.length, sels = [];
+  wizShow({h: start ? 'Are these the same person?' : 'Are these two also the same person?', chips: [], btns: [[start ? 'Cancel' : 'No, different people', () => start ? wizClose() : mergeNext()], ['Yes, same person', () => {
+    if (sels.some(([, s]) => !s.value)) { miss.hidden = false; return; }
+    mg.picks.push({a, b, v: Object.fromEntries(sels.map(([k, s]) => [k, s.value]))}); mg.into[rep(b)] = rep(a);
+    // who else is probably doubled around them
+    const near = (X, Y, min) => { const used = new Set(); X.flatMap(x => Y.map(y => [alike(x, y), x, y])).filter(([n, x, y]) => n >= min && !X.includes(y) && !Y.includes(x) && mergeable(x, y)).sort((p, q) => q[0] - p[0]).forEach(([, x, y]) => { if (used.has(x) || used.has(y)) return; used.add(x); used.add(y); mg.queue.push([x.id, y.id]); }); };
+    near(spousesOf(A), spousesOf(B), 3); near(realParents(A), realParents(B), 3); near(kidsOf(A), kidsOf(B), 4); mergeNext();
+  }, 'pri']]});
+  const ac = $('#wz .acts'), ul = el('ul', 'hist'); [A, B].forEach(p => { const li = el('li'), t = el('div'), more = [p.maiden && 'née ' + p.maiden, realParents(p).length && 'Child of ' + realParents(p).map(x => x.name).join(' and '), spousesOf(p).length && 'Partner of ' + spousesOf(p).map(x => x.name).join(' and '), kidsOf(p).length && 'Parent of ' + kidsOf(p).map(x => x.name).join(', ')].filter(Boolean); t.append(el('b', '', p.name + (years(p) ? ` (${years(p)})` : '')), ...more.map(m => el('small', '', m))); li.append(t); ul.append(li); }); ac.before(ul);
+  const hold = el('div'), miss = el('p', 'err', 'Choose which details are right first.'); miss.hidden = true; miss.setAttribute('role', 'alert');
+  FIELDS.forEach(([k, lab]) => { if (A[k] && B[k] && A[k] !== B[k]) sels.push([k, pickField(hold, lab + ': which is right?', [['Choose…', ''], [A[k], A[k]], [B[k], B[k]]], '')]); }); ac.before(hold, miss);
+}
+function mergeConfirm(kept) {
+  const gone = PEOPLE.filter(p => mg.into[p.id]), kids = PEOPLE.filter(x => realParents(x).some(y => kept.includes(rep(y.id))));
+  // stand-ins such as "see the other tree" are no longer needed once the two are joined
+  const stand = kids.filter(x => /^(see|same as|duplicate)\b/i.test(x.name) && !mg.into[x.id] && !kidsOf(x).length && !spousesOf(x).length), boxes = [];
+  wizShow({h: gone.length > 1 ? `Merge these ${gone.length} pairs?` : 'Merge these two entries?', sub: 'Parents, partners, children, photos and stories from both are kept. You can undo it from Menu, Recent changes.', btns: [['Cancel', wizClose], ['Merge', () => mergeApply(boxes.filter(([, c]) => c.checked).map(([i]) => i)), 'pri']]});
+  const ac = $('#wz .acts'), ul = el('ul', 'hist'); gone.forEach(p => { const li = el('li'), k = mg.picks.filter(q => rep(q.a) === rep(p.id) && q.v.name).pop(); li.append(el('b', '', `${byId[rep(p.id)].name} + ${p.name}${k ? ' → ' + k.v.name : ''}`)); ul.append(li); }); ac.before(ul);
+  stand.forEach(x => { const l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; l.append(c, `Also delete the placeholder “${x.name}”`); boxes.push([x.id, c]); ac.before(l); });
+}
+// a person holds at most one partner link, so make room by turning links around
+function freeLink(p, seen = new Set()) {
+  if (!p.spouse) return true; if (seen.has(p)) return false; seen.add(p);
+  const q = byId[p.spouse]; if (q && !freeLink(q, seen)) return false;
+  if (q) { q.spouse = p.id; if (p.former) q.former = 1; else delete q.former; }
+  delete p.spouse; delete p.former; return true;
+}
+// true when someone would end up both above and below themselves
+function hasLoop() {
+  const par = {}, f = i => par[i] === i ? i : (par[i] = f(par[i])), up = {}, state = {};
+  PEOPLE.forEach(p => par[p.id] = p.id); PEOPLE.forEach(p => { if (p.spouse && byId[p.spouse]) par[f(p.id)] = f(p.spouse); });
+  PEOPLE.forEach(c => realParents(c).forEach(p => { if (f(c.id) !== f(p.id)) (up[f(c.id)] = up[f(c.id)] || new Set()).add(f(p.id)); }));
+  const go = i => { if (state[i]) return state[i] === 1; state[i] = 1; const bad = [...(up[i] || [])].some(go); state[i] = 2; return bad; };
+  return PEOPLE.some(p => go(f(p.id)) || ancestors(p).has(p.id));
+}
+function mergeApply(drop) {
+  const ids = [...mg.picks.flatMap(q => [q.a, q.b]), ...Object.values(mg.par).flat(), ...drop];
+  if (ids.some(i => !byId[i])) return mergeStop('Someone else just changed these entries. Please start again.');
+  const back = copy(PEOPLE), was = Object.fromEntries(back.map(p => [p.id, JSON.stringify(p)])), looped = hasLoop();
+  const parents = Object.fromEntries(PEOPLE.map(p => [p.id, realParents(p).map(x => x.id)])), links = PEOPLE.filter(p => p.spouse && byId[p.spouse]).map(p => [p.id, p.spouse, !!p.former]);
+  const fail = t => { PEOPLE = back; byId = Object.fromEntries(PEOPLE.map(p => [p.id, p])); mergeStop(t); };
+  const into = {...mg.into}, main = byId[rep(mg.picks[0].a)].id;
+  // details
+  for (const k of new Set(Object.keys(into).map(rep))) {
+    const K = byId[k], all = [K, ...PEOPLE.filter(p => p !== K && rep(p.id) === k)], names = all.map(p => p.name), notes = [];
+    FIELDS.forEach(([f]) => { const v = all.map(p => p[f]).find(Boolean); if (v) K[f] = v; });
+    mg.picks.filter(q => rep(q.a) === k).forEach(q => Object.assign(K, q.v));
+    all.forEach(p => { const t = (p.note || '').trim(); if (t && !notes.some(n => n.includes(t))) notes.push(t); });
+    let note = notes.join('\n'); names.forEach(n => { const have = new Set(words([K.name, K.maiden || '', note].join(' '))); if (words(n).some(w => !have.has(w))) note += `${note ? '\n' : ''}Also known as ${n}`; });
+    const photos = [...new Set(all.flatMap(p => p.photos || []))];
+    if (note.length > 4000) return fail(`The two stories for ${K.name} are too long to fit together. Shorten one of them, then try again.`);
+    if (photos.length > 60) return fail(`${K.name} would have more than 60 photos. Remove a few, then try again.`);
+    K.note = note; if (photos.length) K.photos = photos;
+  }
+  const out = new Set([...Object.keys(into), ...drop]); PEOPLE = PEOPLE.filter(p => !out.has(p.id)); byId = Object.fromEntries(PEOPLE.map(p => [p.id, p]));
+  // partners
+  links.forEach(([a]) => { const p = byId[a]; if (p) { delete p.spouse; delete p.former; } });
+  for (const [a0, b0, former] of links) {
+    const a = byId[rep(a0)], b = byId[rep(b0)]; if (!a || !b || a === b) continue;
+    const old = a.spouse === b.id ? a : b.spouse === a.id ? b : null; if (old) { if (former) old.former = 1; continue; }
+    const [p, q] = freeLink(a) ? [a, b] : freeLink(b) ? [b, a] : []; if (!p) return fail('Their partners are linked in a way the tree can’t show.');
+    p.spouse = q.id; if (former) p.former = 1;
+  }
+  // parents: everyone keeps exactly the parents they had, now pointing at the merged entry
+  PEOPLE.forEach(x => {
+    const want = mg.par[x.id] ? reps(mg.par[x.id]) : reps(parents[x.id]);
+    ['parent', 'parent2'].forEach(k => { if (into[x[k]]) x[k] = rep(x[k]); });
+    if (realParents(x).map(y => y.id).sort().join('|') === want.slice().sort().join('|')) return;
+    delete x.parent; delete x.parent2; delete x.solo; if (want.length) { x.parent = want[0]; x.parent2 = want[1] || '-'; }
+  });
+  if (!looped && hasLoop()) return fail('Joining them would put someone both above and below themselves in the tree. Check that they really are the same person.');
+  const gone = Object.fromEntries(Object.keys(into).map(i => [i, rep(i)])); mg = null; wizClose();
+  commit(PEOPLE.filter(p => JSON.stringify(p) !== was[p.id]), [...out], gone); fcs = null; sel = null; refresh(); select(main);
 }
 
 // ---- photos
@@ -445,9 +616,10 @@ const same = (a, b) => { const s = o => o ? JSON.stringify(Object.keys(o).sort()
 let pending = 0, saveNo = 0;
 const who = () => { try { return (localStorage.getItem('treeName') || '').slice(0, 40); } catch (e) { return ''; } };
 // Every save goes in as one unit together with a history entry holding the before and after, so it can be undone.
-function commit(sets, dels = []) {
+// `into` says which entry each merged one became, for the list of recent changes.
+function commit(sets, dels = [], into = {}) {
   const next = {}; sets.forEach(p => next[p.id] = copy(clean(p))); dels.forEach(id => next[id] = null);
-  const changes = Object.entries(next).map(([id, after]) => ({id, before: remote[id] || null, after})).filter(c => !same(c.before, c.after));
+  const changes = Object.entries(next).map(([id, after]) => ({id, before: remote[id] || null, after, ...(into[id] ? {into: into[id]} : {})})).filter(c => !same(c.before, c.after));
   return saveChanges(changes);
 }
 async function saveChanges(changes) {
@@ -456,7 +628,7 @@ async function saveChanges(changes) {
   changes.forEach(c => { const ref = fb.doc(db, 'people', c.id); if (c.after) { b.set(ref, c.after); remote[c.id] = copy(c.after); } else { b.delete(ref); delete remote[c.id]; } });
   b.set(fb.doc(fb.collection(db, 'history')), {at: fb.serverTimestamp(), by: who(), changes});
   pending++; setStatus(navigator.onLine === false ? 'You’re offline. Keep this page open and it will save when you reconnect.' : 'Saving…', navigator.onLine === false);
-  try { await b.commit(); pending--; if (!pending && no === saveNo) { setStatus('Saved for the whole family'); setTimeout(() => $('#status').textContent === 'Saved for the whole family' && setStatus(''), 2500); } return true; }
+  try { await b.commit(); pending--; if (!pending && no === saveNo) { setStatus('Saved for the whole family'); setTimeout(() => no === saveNo && $('#status').textContent === 'Saved for the whole family' && setStatus(''), 2500); } return true; }
   catch (e) { pending--; console.error(e); setStatus('That change couldn’t be saved, so it was undone here. Please try again.', true); return false; }
 }
 addEventListener('beforeunload', e => { if (pending) e.preventDefault(); });
@@ -529,8 +701,8 @@ $('#wz').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ta
 const niceDate = t => t ? t.toDate().toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'just now';
 function describe(changes) {
   const nm = c => (c.after || c.before).name, list = a => a.length > 3 ? `${a.slice(0, 2).join(', ')} and ${a.length - 2} others` : a.join(', ');
-  const add = changes.filter(c => !c.before).map(nm), del = changes.filter(c => !c.after).map(nm), ed = changes.filter(c => c.before && c.after).map(nm), out = [];
-  if (add.length) out.push('Added ' + list(add)); if (del.length) out.push('Deleted ' + list(del)); if (ed.length && !add.length && !del.length) out.push('Edited ' + list(ed));
+  const add = changes.filter(c => !c.before).map(nm), del = changes.filter(c => !c.after && !c.into).map(nm), mer = changes.filter(c => c.into).map(nm), ed = changes.filter(c => c.before && c.after).map(nm), out = [];
+  if (add.length) out.push('Added ' + list(add)); if (mer.length) out.push('Merged duplicate ' + list(mer)); if (del.length) out.push('Deleted ' + list(del)); if (ed.length && !add.length && !del.length && !mer.length) out.push('Edited ' + list(ed));
   return out.join('. ');
 }
 async function historyOpen() {
@@ -576,6 +748,7 @@ $('#restore').addEventListener('change', async e => {
   }, 'pri']]});
 });
 $('#menu').onclick = () => wizShow({h: 'Family tree', chips: [
+  ['Find duplicates', dupesOpen],
   ['Recent changes and undo', historyOpen],
   ['Download a backup', () => { wizClose(); backupSave(); }],
   ['Load a backup', () => { wizClose(); $('#restore').click(); }],

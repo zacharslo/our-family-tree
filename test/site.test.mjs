@@ -77,6 +77,73 @@ await step('backup downloads with people and photos', async () => {
   assert.equal(Object.keys(b.people).length, 6); assert.equal(Object.keys(b.photos).length, 1); assert.equal(Object.keys(b.thumbs).length, 1);
 });
 await step('guided questions add a sibling', async () => { await card(mum, 'Dee').click(); await mum.locator('#card').getByText('Guided questions').click(); for (let i = 0; i < 2; i++) await mum.locator('#wz').getByText('No, skip').click(); await mum.getByText('brothers or sisters').waitFor(); await mum.locator('#wz input').first().fill('Gus Example'); await mum.locator('#wz .pri').click(); await card(dad, 'Gus').waitFor(); });
+// ---- half and step family, and merging duplicates
+// a big tree doesn't fit on screen, so press the card wherever it is
+const tap = (p, name) => card(p, name).first().dispatchEvent('click');
+const more = async (p, name, item) => { await tap(p, name); if (await p.getByText('More…').isVisible()) await p.getByText('More…').click(); await p.locator('#card').getByText(item).click(); };
+const rel = async (p, label) => { const b = p.locator('#card .rel').filter({ hasText: new RegExp('^' + label) }); return await b.count() ? (await b.first().locator('button').evaluateAll(l => l.map(x => x.title))).sort() : []; };
+const relative = async (p, name, item) => { await tap(p, name); await p.getByText('Add a relative').click(); await p.locator('#wz').getByText(item, { exact: true }).click(); };
+const wz = (p, text) => p.locator('#wz').getByText(text, { exact: true });
+const load = async (p, people) => { await writeFile(`${out}/load.json`, JSON.stringify({ familyTree: 1, people })); await p.setInputFiles('#restore', `${out}/load.json`); await p.getByText('Load them').click(); await p.locator('#wiz').waitFor({ state: 'hidden' }); await saved(p); };
+const undoLast = async p => { await p.click('#menu'); await p.getByText('Recent changes and undo').click(); await p.locator('.hist li').first().getByText('Undo').click(); await p.locator('#wiz').waitFor({ state: 'hidden' }); };
+const data = async p => { await p.keyboard.press('Escape'); await p.click('#menu'); const dl = p.waitForEvent('download'); await p.getByText('Download a backup').click(); return JSON.parse(await readFile(await (await dl).path(), 'utf8')).people; };
+const who = (name, x = {}) => ({ name, born: '', died: '', note: '', ...x });
+
+await step('a parent becomes a step-parent for all the brothers at once', async () => {
+  await mum.keyboard.press('Escape');
+  await load(mum, { ph: who('Phyl Hart'), so: who('Sol Finch', { spouse: 'ph' }), ir: who('Ira Hart', { spouse: 'ph' }), lo: who('Lori Finch', { parent: 'ph', parent2: 'so' }), ...Object.fromEntries(['Rob', 'Jon', 'Ken', 'Ada'].map((n, i) => ['s' + i, who(n + ' Hart', { parent: 'ph', parent2: 'ir', solo: 1 })])) });
+  await tap(mum, 'Lori'); assert.equal((await rel(mum, 'Half-siblings')).length, 4); assert.equal((await rel(mum, 'Step-siblings')).length, 0);
+  await more(mum, 'Rob', 'Parent or step-parent?'); await wz(mum, 'Ira is Rob’s parent, Phyl is the step-parent').click(); await wz(mum, 'Yes, change all of them').click(); await saved(mum);
+  assert.deepEqual(await rel(mum, 'Child of'), ['Ira Hart']); assert.deepEqual(await rel(mum, 'Step-parent'), ['Phyl Hart']); assert.equal((await rel(mum, 'Siblings')).length, 3); assert.deepEqual(await rel(mum, 'Step-siblings'), ['Lori Finch']);
+  await tap(mum, 'Lori'); assert.equal((await rel(mum, 'Step-siblings')).length, 4); assert.equal((await rel(mum, 'Half-siblings')).length, 0);
+  await tap(mum, 'Phyl'); assert.equal((await rel(mum, 'Step-children')).length, 4); assert.equal(await mum.locator('#cards .p.step').count(), 4); await mum.screenshot({ path: `${out}/step.png` });
+});
+await step('add a stepchild, step-sibling, half-sibling and step-parent', async () => {
+  const fill = async n => { await mum.fill('#f_name', n); await mum.click('#pf .pri'); await card(mum, n).waitFor(); await saved(mum); };
+  await relative(mum, 'Phyl', 'Stepchild'); await wz(mum, 'Ira Hart').click(); await fill('Eve Hart'); assert.deepEqual(await rel(mum, 'Step-parent'), ['Phyl Hart']);
+  await relative(mum, 'Lori', 'Step-brother or step-sister'); await fill('Fin Hart'); assert.deepEqual(await rel(mum, 'Child of'), ['Ira Hart']);
+  await relative(mum, 'Lori', 'Half-brother or half-sister'); await wz(mum, 'Phyl Hart').click(); await wz(mum, 'Ira Hart').click(); await fill('Gil Hart'); assert.deepEqual(await rel(mum, 'Child of'), ['Ira Hart', 'Phyl Hart']);
+  await tap(mum, 'Lori'); assert.deepEqual(await rel(mum, 'Half-siblings'), ['Gil Hart']);
+  await load(mum, { a: who('Abe Lone'), b: who('Ben Lone', { parent: 'a' }) }); await relative(mum, 'Ben', 'Step-parent'); await fill('Cat New');
+  await tap(mum, 'Ben'); assert.deepEqual(await rel(mum, 'Child of'), ['Abe Lone']); assert.deepEqual(await rel(mum, 'Step-parent'), ['Cat New']);
+});
+// the same couple entered in two branches, each copy with its own parents, dates that disagree and a stand-in child
+const twice = {
+  y1: who('Yan Trup', { born: '1869' }), t1: who('Tau Gold', { spouse: 'y1' }), z1: who('Zed Sloan'), m1: who('Max Sloan', { born: '1891', died: '1982', parent: 'z1', note: 'Born in Romania' }), j1: who('Jen Sloan', { born: '1893', died: '1985', maiden: 'Jen Trup', parent: 'y1', spouse: 'm1' }),
+  k1: who('Leo Sloan', { parent: 'm1' }), k2: who('Marty Sloan', { parent: 'm1' }), w2: who('Wife Two', { spouse: 'm1', former: 1 }), k3: who('Kid Three', { parent: 'm1', parent2: 'w2' }),
+  o1: who('Old Ober'), y2: who('Yan (Louis) Trup', { born: '1869', parent: 'o1' }), t2: who('Pera Kas', { spouse: 'y2' }), sis: who('Sis Trup', { parent: 'y2' }), j2: who('Jen Trup (Sheina)', { born: '1893', died: '1985', parent: 'y2' }), m2: who('Max Sloan (Meshulam)', { born: '1891', died: '1992', spouse: 'j2', note: 'Loved chess' }), ph: who('see Sloan tree for next', { parent: 'j2' })
+};
+for (const k of ['k1', 'k2']) twice[k].parent2 = 'j1';
+await step('merging one person also joins the partner and parents, and connects the branches', async () => {
+  await load(mum, twice); await more(mum, 'Jen Trup (Sheina)', 'Merge with a duplicate'); await mum.screenshot({ path: `${out}/merge-pick.png` });
+  await mum.locator('#wz .chips button').first().click(); await mum.locator('#wz .pri').click(); await mum.getByText('Choose which details are right first.').waitFor();
+  await mum.locator('#wz select').selectOption('Jen Sloan'); await mum.locator('#wz .pri').click();
+  await wz(mum, 'Are these two also the same person?').waitFor(); const sel = mum.locator('#wz select'); assert.equal(await sel.count(), 2); await sel.nth(0).selectOption('Max Sloan'); await sel.nth(1).selectOption('1982'); await mum.screenshot({ path: `${out}/merge-ask.png` }); await mum.locator('#wz .pri').click();
+  await mum.locator('#wz select').selectOption('Yan Trup'); await mum.locator('#wz .pri').click();
+  await mum.locator('#wz .hist').getByText('Tau Gold').waitFor(); await mum.locator('#wz .pri').waitFor(); await mum.locator('#wz select').selectOption('Tau Gold'); await mum.locator('#wz .pri').click();
+  await tap(dad, 'Max Sloan (Meshulam)'); await more(dad, 'Max Sloan (Meshulam)', 'Merge with a duplicate'); await dad.locator('#wz .chips button').first().click(); await dad.screenshot({ path: `${out}/phone-merge.png` }); await dad.keyboard.press('Escape');
+  await wz(mum, 'Merge these 4 pairs?').waitFor(); await mum.locator('#wz .chk input').check(); await mum.screenshot({ path: `${out}/merge-confirm.png` }); await wz(mum, 'Merge').click(); await saved(mum); await mum.screenshot({ path: `${out}/merged.png` });
+  assert.equal(await mum.locator('#cards .p').count(), 11); assert.deepEqual(await rel(mum, 'Child of'), ['Tau Gold', 'Yan Trup']); assert.deepEqual(await rel(mum, 'Partner'), ['Max Sloan']); assert.deepEqual(await rel(mum, 'Siblings'), ['Sis Trup']); assert.deepEqual(await rel(mum, 'Children'), ['Leo Sloan', 'Marty Sloan']);
+  await tap(mum, 'Max'); assert.deepEqual(await rel(mum, 'Former partner'), ['Wife Two']); assert.deepEqual(await rel(mum, 'Children with Wife'), ['Kid Three']); assert.deepEqual(await rel(mum, 'Child of'), ['Zed Sloan']);
+  const t = await mum.locator('#card').innerText(); for (const s of ['1891 – 1982', 'Born in Romania', 'Loved chess', 'Also known as Max Sloan (Meshulam)']) assert.ok(t.includes(s), s);
+  await tap(mum, 'Yan'); assert.deepEqual(await rel(mum, 'Child of'), ['Old Ober']); await card(dad, 'Pera').waitFor({ state: 'detached' });
+});
+await step('one undo takes the whole merge back', async () => {
+  await mum.click('#menu'); await mum.getByText('Recent changes and undo').click(); await mum.getByText(/^Merged duplicate .*Deleted see Sloan/).waitFor(); await mum.keyboard.press('Escape');
+  await undoLast(mum); await card(mum, 'Pera').waitFor(); assert.deepEqual(await data(mum), twice);
+});
+await step('answering no keeps the partners apart', async () => {
+  await more(mum, 'Jen Trup (Sheina)', 'Merge with a duplicate'); await mum.locator('#wz .chips button').first().click(); await mum.locator('#wz select').selectOption('Jen Sloan'); await mum.locator('#wz .pri').click();
+  await wz(mum, 'No, different people').click(); await wz(mum, 'No, different people').click(); await wz(mum, 'Who are Jen’s parents?').waitFor(); await wz(mum, 'Yan Trup and Tau Gold').click(); await wz(mum, 'Merge').click(); await saved(mum);
+  assert.deepEqual(await rel(mum, 'Partners'), ['Max Sloan', 'Max Sloan (Meshulam)']); assert.deepEqual(await rel(mum, 'Child of'), ['Tau Gold', 'Yan Trup']); assert.deepEqual(await rel(mum, 'Children with Max Sloan'), ['Leo Sloan', 'Marty Sloan']);
+  await undoLast(mum); await card(mum, 'Jen Trup (Sheina)').waitFor(); assert.deepEqual(await data(mum), twice);
+});
+await step('find duplicates lists the pairs, and impossible merges are refused', async () => {
+  await mum.click('#menu'); await mum.getByText('Find duplicates').click(); assert.equal(await mum.locator('#wz .chips button').count(), 3); await mum.keyboard.press('Escape');
+  await load(mum, { g: who('Gran One'), a: who('Ann One', { parent: 'g' }), u: who('Uma One', { parent: 'g' }), x: who('Xav One', { parent: 'a' }), y: who('Yul Two', { spouse: 'x' }), h: who('Hal One', { spouse: 'g' }) });
+  await more(mum, 'Uma', 'Merge with a duplicate'); assert.equal((await mum.locator('#wz select option').allInnerTexts()).some(t => /^Gran/.test(t)), false);
+  await mum.keyboard.press('Escape'); await more(mum, 'Yul', 'Merge with a duplicate'); await mum.locator('#wz select').selectOption('h'); await mum.locator('#wz select').selectOption('Hal One'); await mum.locator('#wz .pri').click(); await wz(mum, 'Merge').click(); await wz(mum, 'These can’t be merged').waitFor(); assert.equal(await mum.locator('#cards .p').count(), 6); await mum.keyboard.press('Escape');
+});
 await step('signing out locks the page', async () => { await mum.screenshot({ path: `${out}/tree.png` }); await mum.keyboard.press('Escape'); await mum.click('#menu'); await mum.getByText('Sign out on this device').click(); await mum.locator('#login').waitFor(); assert.equal(await mum.locator('#cards .p').count(), 0); });
 assert.deepEqual(errors, []);
 await browser.close(); server.close(); console.log('site checks passed');
