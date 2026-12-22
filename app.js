@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js?v=3';
+import { firebaseConfig, familyEmail } from './config.js?v=4';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -40,6 +40,7 @@ const ancestors = p => { const st = new Set(), go = x => realParents(x).forEach(
 const descendants = p => { const st = new Set(), go = x => kidsOf(x).forEach(y => { if (!st.has(y.id)) { st.add(y.id); go(y); } }); go(p); return st; };
 
 // ---- layout: one row per generation, partners side by side, children centred under their parents
+let order = {};
 function layout() {
   // 1. households: everyone joined by partner links shares a row block
   const par = {}, f = i => par[i] === i ? i : (par[i] = f(par[i]));
@@ -53,10 +54,11 @@ function layout() {
   });
   uOf = {}; kOf = {}; units.forEach(u => u.row.forEach((m, k) => { uOf[m.id] = u; kOf[m.id] = k; }));
   PEOPLE.forEach(c => realParents(c).forEach(p => { const a = uOf[p.id], b = uOf[c.id]; if (a !== b) { b.par.add(a); a.kids.add(b); } }));
-  // 2. generations: below every parent; families with no known parents sit just above their children
-  const down = () => { for (let it = 0; it < units.length + 2; it++) { let ch = false; units.forEach(u => u.par.forEach(p => { if (u.g < p.g + 1 && p.g < 80) { u.g = p.g + 1; ch = true; } })); if (!ch) break; } };
-  down();
-  for (let it = 0; it < 12; it++) { let ch = false; units.forEach(u => { if (u.par.size || !u.kids.size) return; const m = Math.max(...[...u.kids].map(k => k.g)) - 1; if (m > u.g) { u.g = m; ch = true; } }); if (!ch) break; down(); }
+  // 2. generations: below every parent, and as close above the children as possible, so nobody is stranded rows away from their family
+  const down = () => { for (let it = 0; it < units.length + 2; it++) { let ch = false; units.forEach(u => u.par.forEach(p => { if (u.g < p.g + 1 && p.g < 80) { u.g = p.g + 1; ch = true; } })); if (!ch) return; } };
+  // pull(Math.max) also lines brothers and sisters up in one row; it can't settle if relatives married across generations, then pull(Math.min) does
+  const pull = pick => { units.forEach(u => u.g = 0); down(); for (let it = 0; it < units.length + 2; it++) { let ch = false; units.forEach(u => { if (!u.kids.size) return; const m = pick(...[...u.kids].map(k => k.g)) - 1; if (m > u.g) { u.g = m; ch = true; } }); if (!ch) return true; down(); if (units.some(u => u.g > units.length)) return false; } return false; };
+  if (!pull(Math.max)) pull(Math.min);
   const g0 = Math.min(...units.map(u => u.g)); units.forEach(u => u.g -= g0);
   // 3. sibling groups: children who share the same parents
   const gk = {}; groups = [];
@@ -88,14 +90,66 @@ function layout() {
     });
     bl.forEach(b => b.us.forEach((u, k) => u.x = b.sum / b.n + b.off[k]));
   };
-  for (let it = 0; it < 30; it++) {
-    const down = it % 2 === 0, both = it >= 20, seq = down ? rows : rows.slice().reverse();
-    seq.forEach(r => {
-      if (!r.length) return; const des = new Map();
-      r.forEach(u => { const a = parentDes(u), b = childDes(u); des.set(u, both ? (a != null && b != null ? (a + b) / 2 : a ?? b ?? u.x) : down ? a ?? b ?? u.x : b ?? a ?? u.x); });
-      if (it < 14) r.sort((p, q) => des.get(p) + p.w / 2 - (des.get(q) + q.w / 2));
-      place(r, r.map(u => des.get(u)));
+  // order a row by where everyone wants to be, but never let another family in between brothers and sisters
+  const mid = (u, des) => des.get(u) + u.w / 2, mean = a => a.reduce((t, v) => t + v, 0) / a.length;
+  const arrange = (r, des) => {
+    const fam = new Map();
+    r.forEach(u => { const home = [...u.par].sort((a, b) => b.kids.size - a.kids.size)[0] || u; if (!fam.has(home)) fam.set(home, []); fam.get(home).push(u); });
+    const fs = [...fam].map(([home, us]) => ({home, us, m: mean(us.map(u => mid(u, des)))})).sort((a, b) => a.m - b.m);
+    // someone who married into another family in this row stands at the end nearest to it
+    const side = (u, f) => { const o = [...u.par].find(p => p !== f.home); return !o ? 0 : o.x + o.w / 2 < f.home.x + f.home.w / 2 ? -1 : 1; };
+    return fs.flatMap(f => f.us.sort((a, b) => side(a, f) - side(b, f) || mid(a, des) - mid(b, des)));
+  };
+  const settle = (from, to) => {
+    for (let it = from; it < to; it++) {
+      const down = it % 2 === 0, both = it >= 20, seq = down ? rows.keys() : [...rows.keys()].reverse();
+      for (const i of seq) {
+        const r = rows[i]; if (!r.length) continue; const des = new Map();
+        r.forEach(u => { const a = parentDes(u), b = childDes(u); des.set(u, both ? (a != null && b != null ? (a + b) / 2 : a ?? b ?? u.x) : down ? a ?? b ?? u.x : b ?? a ?? u.x); });
+        if (it < 14) rows[i] = arrange(r, des);
+        place(rows[i], rows[i].map(u => des.get(u)));
+      }
+    }
+  };
+  // how badly families are pulled apart: the width of every parents-and-children group, plus a lot for each outsider standing between siblings
+  const spread = () => {
+    let t = 0;
+    groups.forEach(g => {
+      const xs = [...g.ps, ...g.kids].map(cx); t += Math.max(...xs) - Math.min(...xs);
+      const home = uOf[g.ps[0].id], own = new Set(g.kids.map(c => uOf[c.id]));
+      rows.forEach(r => { const at = r.map((u, i) => own.has(u) ? i : -1).filter(i => i >= 0); if (at.length > 1) for (let i = at[0]; i < at[at.length - 1]; i++) if (!r[i].par.has(home)) t += 900; });
     });
+    return t;
+  };
+  const take = () => ({rows: rows.map(r => r.slice()), x: units.map(u => u.x), row: units.map(u => u.row), s: spread()});
+  const put = b => { rows = b.rows.map(r => r.slice()); units.forEach((u, i) => { u.x = b.x[i]; u.row = b.row[i]; u.row.forEach((m, k) => kOf[m.id] = k); }); };
+  // turn a couple around when their own parents stand the other way round
+  const turn = () => units.forEach(u => {
+    const own = u.row.filter(m => gOf[m.id] && uOf[gOf[m.id].ps[0].id] !== u); if (own.length < 2) return;
+    if (ax(gOf[own[0].id]) > ax(gOf[own[own.length - 1].id])) { u.row = u.row.slice().reverse(); u.row.forEach((m, k) => kOf[m.id] = k); }
+  });
+  // finding the best order takes a moment, so only do it again when the family links have changed
+  const key = PEOPLE.map(p => [p.id, p.parent, p.parent2, p.spouse, p.solo, p.former, yr(p.born)].join()).sort().join(';');
+  let best;
+  if (key === order.key) { const at = Object.fromEntries(units.map(u => [u.row.map(m => m.id).sort().join(), u])); rows = order.rows.map(r => r.map(o => { const u = at[o.ids.slice().sort().join()]; u.x = o.x; u.row = o.ids.map(i => byId[i]); u.row.forEach((m, k) => kOf[m.id] = k); return u; })); }
+  else {
+    // try a few starting points and keep the one that holds families closest together
+    settle(0, 30); best = take();
+    for (let n = 0; n < 4; n++) { turn(); if (n % 2) rows.forEach(r => { r.reverse(); let x = 0; r.forEach(u => { u.x = x; x += u.w + GD; }); }); settle(0, 30); const t = take(); if (t.s < best.s - 1) best = t; }
+    put(best);
+    // then swap neighbours, one person or one whole set of siblings at a time, while that brings families closer
+    const runs = r => { const o = []; r.forEach(u => { const l = o[o.length - 1]; if (l && [...u.par].some(p => l.every(x => x.par.has(p)))) l.push(u); else o.push([u]); }); return o; };
+    let left = 400;
+    for (let better = true; better && left > 0;) {
+      better = false;
+      const attempt = change => { if (left-- <= 0) return; change(); settle(20, 30); const t = take(); if (t.s < best.s - 1) { best = t; better = true; } else put(best); };
+      for (let i = 0; i < rows.length; i++) {
+        for (let k = 0; k < runs(rows[i]).length - 1; k++) attempt(() => { const o = runs(rows[i]); [o[k], o[k + 1]] = [o[k + 1], o[k]]; rows[i] = o.flat(); });
+        for (let k = 0; k < rows[i].length - 1; k++) attempt(() => { const r = rows[i]; [r[k], r[k + 1]] = [r[k + 1], r[k]]; });
+        for (let k = 0; k < rows[i].length; k++) if (rows[i][k].row.length > 1) attempt(() => { const u = rows[i][k]; u.row = u.row.slice().reverse(); u.row.forEach((m, j) => kOf[m.id] = j); });
+      }
+    }
+    order = {key, rows: rows.map(r => r.map(u => ({ids: u.row.map(m => m.id), x: u.x})))};
   }
   const x0 = Math.min(...units.map(u => u.x)); units.forEach(u => u.x -= x0);
   pos = {}; PEOPLE.forEach(p => { const u = uOf[p.id]; pos[p.id] = {x: u.x + kOf[p.id] * (CW + PG), y: u.g * RH}; });
@@ -174,11 +228,13 @@ function paintState() {
     c.classList.toggle('sel', id === sel); c.classList.toggle('kin', !!kin && kin.has(id) && id !== sel);
     c.classList.toggle('hit', !!hit); c.classList.toggle('step', step.has(id));
     c.classList.toggle('dim', kin ? !kin.has(id) && !step.has(id) : (!!qy && !hit) || (!!fcs && BR[id] !== fcs));
+    c.classList.toggle('lit', !kin && !!fcs && BR[id] === fcs);
   });
   wireList.forEach(w => {
     const on = kin && w.ids.every(i => kin.has(i)) && (w.cls || kin.has(w.ids[0]) && (w.ids[0] === sel || descendants(byId[sel]).has(w.ids[0]) || ancestors(byId[sel]).has(w.ids[1]) || w.ids.slice(1).includes(sel)));
     const off = kin ? !on : !!fcs && !w.ids.every(i => BR[i] === fcs);
     w.el.classList.toggle('on', !!on && !w.cls); w.el.classList.toggle('off', !!off);
+    const lit = !kin && !!fcs && !off; w.el.classList.toggle('lit', lit); if (lit) w.el.style.setProperty('--h', BRI[fcs].hue);
   });
 }
 

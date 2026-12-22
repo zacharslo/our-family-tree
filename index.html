@@ -44,6 +44,7 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 #wires .pt{stroke:hsl(350 55% 55%);stroke-width:3}
 #wires .pt.fm{stroke:var(--wire);stroke-dasharray:6 5}
 #wires .off{opacity:.18}
+#wires .lit{stroke:hsl(var(--h) 50% 48%);stroke-width:3.5}
 #wires .on{stroke:var(--hl);stroke-width:3.5}
 .p{position:absolute;width:156px;height:64px;display:flex;align-items:center;gap:9px;padding:6px 10px 6px 6px;border-radius:14px;border:2px solid hsl(var(--h) 40% var(--brl));background:var(--panel);box-shadow:var(--shadow);cursor:pointer;text-align:left;transition:opacity .2s}
 .p:hover{border-color:var(--ink)}
@@ -56,6 +57,9 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 .p.kin{border-color:var(--hl)}
 .p.step{border:2px dashed var(--hl)}
 .p.dim{opacity:.28}
+.p.lit{background:hsl(var(--h) 52% 34%);border-color:hsl(var(--h) 52% 34%);color:#fff;box-shadow:0 0 0 4px hsl(var(--h) 60% 50%/.3),var(--shadow)}
+.p.lit small{color:inherit}
+.p.lit .av{background:#fff;color:hsl(var(--h) 52% 30%)}
 .p.hit{outline:3px dashed var(--hl);outline-offset:3px}
 .far .p{justify-content:center;padding:4px}
 .far .p .av,.far .p small{display:none}
@@ -212,6 +216,6 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 </div>
 
 
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

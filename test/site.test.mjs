@@ -144,6 +144,12 @@ await step('find duplicates lists the pairs, and impossible merges are refused',
   await more(mum, 'Uma', 'Merge with a duplicate'); assert.equal((await mum.locator('#wz select option').allInnerTexts()).some(t => /^Gran/.test(t)), false);
   await mum.keyboard.press('Escape'); await more(mum, 'Yul', 'Merge with a duplicate'); await mum.locator('#wz select').selectOption('h'); await mum.locator('#wz select').selectOption('Hal One'); await mum.locator('#wz .pri').click(); await wz(mum, 'Merge').click(); await wz(mum, 'These can’t be merged').waitFor(); assert.equal(await mum.locator('#cards .p').count(), 6); await mum.keyboard.press('Escape');
 });
+await step('a family button colours in that family, and pressing it again clears it', async () => {
+  await load(mum, { g: who('Gus Ash'), a: who('Amy Ash', { parent: 'g' }), b: who('Bo Birch', { spouse: 'a' }), r: who('Ray Birch'), q: who('Quin Cedar'), w: who('Wes Cedar', { parent: 'q' }) });
+  const lit = async () => (await mum.locator('#cards .p.lit b').allInnerTexts()).sort(), ash = mum.locator('#legend button', { hasText: 'Ash' }); await ash.click();
+  assert.deepEqual(await lit(), ['Amy Ash', 'Bo Birch', 'Gus Ash']); await mum.screenshot({ path: `${out}/family-colour.png` });
+  await ash.click(); assert.deepEqual(await lit(), []);
+});
 await step('signing out locks the page', async () => { await mum.screenshot({ path: `${out}/tree.png` }); await mum.keyboard.press('Escape'); await mum.click('#menu'); await mum.getByText('Sign out on this device').click(); await mum.locator('#login').waitFor(); assert.equal(await mum.locator('#cards .p').count(), 0); });
 assert.deepEqual(errors, []);
 await browser.close(); server.close(); console.log('site checks passed');
