@@ -29,9 +29,26 @@ service cloud.firestore {
         && d.d is string && d.d.size() <= max && d.d.matches('data:image/jpeg;base64,.*');
     }
 
+    function validMaybe(d) {
+      return d.keys().hasOnly(['name', 'born', 'died', 'note', 'maiden', 'parent', 'parent2', 'spouse', 'near', 'nearId', 'nearName', 'why', 'src', 'sure', 'order', 'status', 'main', 'by'])
+        && d.keys().hasAll(['name', 'why', 'src', 'sure', 'order', 'status'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && text(d, 'born', 12) && text(d, 'died', 12) && text(d, 'note', 4000) && text(d, 'maiden', 80)
+        && text(d, 'parent', 40) && text(d, 'parent2', 40) && text(d, 'spouse', 40) && text(d, 'main', 40) && text(d, 'by', 40)
+        && text(d, 'near', 10) && text(d, 'nearId', 40) && text(d, 'nearName', 80) && text(d, 'why', 2000)
+        && d.src is list && d.src.size() <= 6 && d.sure in [1, 2, 3] && d.order is int
+        && d.status in ['open', 'yes', 'no'];
+    }
+
     match /people/{id} {
       allow read, delete: if family();
       allow create, update: if family() && validPerson(request.resource.data);
+    }
+
+    // Suggested relatives, kept apart from the tree. A decision can be changed, but nothing is erased.
+    match /maybes/{id} {
+      allow read: if family();
+      allow create, update: if family() && validMaybe(request.resource.data);
     }
 
     // Photos are never overwritten or erased, so undo can always bring them back.

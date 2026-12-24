@@ -14,7 +14,7 @@ let n = 0; const ok = async (what, p) => { await p; n++; console.log('ok  ' + wh
 await ok('family adds a person', assertSucceeds(setDoc(doc(family, 'people/a'), ann)));
 await ok('family reads the tree', assertSucceeds(getDocs(collection(family, 'people'))));
 for (const [who, db] of [['signed out', anon], ['another account', stranger], ['another sign-in method', otherWay]]) {
-  for (const c of ['people', 'photos', 'thumbs', 'history']) await ok(`${who} cannot read ${c}`, assertFails(getDocs(collection(db, c))));
+  for (const c of ['people', 'photos', 'thumbs', 'history', 'maybes']) await ok(`${who} cannot read ${c}`, assertFails(getDocs(collection(db, c))));
   await ok(`${who} cannot write`, assertFails(setDoc(doc(db, 'people/b'), ann)));
   await ok(`${who} cannot delete`, assertFails(deleteDoc(doc(db, 'people/a'))));
 }
@@ -30,5 +30,11 @@ await ok('history can be added', assertSucceeds(setDoc(doc(family, 'history/h'),
 await ok('history cannot be edited', assertFails(updateDoc(doc(family, 'history/h'), { by: 'x' })));
 await ok('history cannot be erased', assertFails(deleteDoc(doc(family, 'history/h'))));
 await ok('history dates cannot be faked', assertFails(setDoc(doc(family, 'history/i'), { at: new Date(0), by: '', changes: [] })));
+const maybe = { name: 'May Be', why: 'Named in a record', src: [{ t: 'Record', u: 'https://example.org' }], sure: 2, order: 1, status: 'open' };
+await ok('family adds a suggestion', assertSucceeds(setDoc(doc(family, 'maybes/m'), maybe)));
+await ok('family rules a suggestion out', assertSucceeds(setDoc(doc(family, 'maybes/m'), { ...maybe, status: 'no', by: 'Mum' })));
+await ok('an unknown decision is refused', assertFails(setDoc(doc(family, 'maybes/m'), { ...maybe, status: 'later' })));
+await ok('suggestions cannot be erased', assertFails(deleteDoc(doc(family, 'maybes/m'))));
+await ok('strangers cannot add suggestions', assertFails(setDoc(doc(stranger, 'maybes/n'), maybe)));
 await ok('family can delete a person', assertSucceeds(deleteDoc(doc(family, 'people/a'))));
 await env.cleanup(); console.log(`${n} rule checks passed`); process.exit(0);

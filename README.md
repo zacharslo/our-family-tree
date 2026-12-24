@@ -19,6 +19,23 @@ are in a Firebase database that only opens with the family password.
 To change the family password, delete the user in Authentication and add it again with the new one.
 Nothing in the tree is lost.
 
+## Speculative Additions
+
+People who might be family sit in a second tree (the `maybes` collection) until someone confirms them.
+Load more with **Menu, Load suggested relatives** and a file like this:
+
+    {"familySuggestions": 1, "people": {"short-id": {
+      "name": "...", "maiden": "", "born": "1890", "died": "", "note": "",
+      "near": "child", "nearId": "", "nearName": "Name of someone already in the tree",
+      "parent": "another-short-id", "parent2": "", "spouse": "",
+      "why": "Why they might be family", "src": [{"t": "Source", "u": "https://..."}],
+      "sure": 1, "order": 1, "status": "open"}}}
+
+`near` is `child` or `partner` and says how they join someone in the tree; `parent`, `parent2` and `spouse`
+point at other suggestions. `sure` is 1 (strong), 2 (possible) or 3 (same surname and area only).
+Suggestions already loaded are skipped. An `add` list holds people to put straight into the tree.
+Never commit a real file here: this repository is public.
+
 ## Develop
 
 When you change `app.js` or `config.js`, raise the `?v=` number where it is loaded

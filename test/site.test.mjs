@@ -150,6 +150,37 @@ await step('a family button colours in that family, and pressing it again clears
   assert.deepEqual(await lit(), ['Amy Ash', 'Bo Birch', 'Gus Ash']); await mum.screenshot({ path: `${out}/family-colour.png` });
   await ash.click(); assert.deepEqual(await lit(), []);
 });
+await step('suggestions load beside the tree, and people the family confirmed go straight in', async () => {
+  await load(mum, { mo: who('Moe Oak'), je: who('Jess Oak', { parent: 'mo' }), ke: who('Ken Elm'), wi: who('Ann Elm', { spouse: 'ke' }), ad: who('Ada Elm') });
+  const why = { why: 'Named in an obituary', src: [{ t: 'Obituary', u: 'https://example.org/o' }, { t: 'Bad', u: 'javascript:alert(1)' }], status: 'open' };
+  const people = { jo: { name: 'Joe Lark', sure: 1, order: 1, near: 'partner', nearId: 'je', nearName: 'Jess Oak', ...why }, ju: { name: 'July Lark', sure: 1, order: 2, near: 'child', nearId: 'gone', nearName: 'Jess Oak', parent2: 'jo', ...why }, za: { name: 'Zed Zlo', sure: 3, order: 3, ...why }, zb: { name: 'Zoe Zlo', sure: 3, order: 4, parent: 'za', ...why } };
+  await writeFile(`${out}/maybe.json`, JSON.stringify({ familySuggestions: 1, add: [{ name: 'Ann Elm', near: 'partner', nearId: 'ke', nearName: 'Ken Elm' }, { name: 'Kit Elm', ask: [{ id: 'ke', name: 'Ken Elm' }, { id: 'ad', name: 'Ada Elm' }] }], people }));
+  await mum.setInputFiles('#restore', `${out}/maybe.json`); await mum.getByText('Load them').click();
+  await wz(mum, 'Is Ann Elm already in the tree?').waitFor(); await wz(mum, 'Yes, same person').click(); await wz(mum, 'Ken Elm and Ann Elm').click();
+  await mum.locator('h1', { hasText: 'Speculative Additions' }).waitFor(); await mum.locator('#cards .p.maybe').nth(3).waitFor(); assert.equal(await mum.locator('#cards .p.maybe').count(), 4); assert.equal(await mum.locator('#cards .p.known').count(), 2); await mum.screenshot({ path: `${out}/spec.png` });
+  assert.equal(await dad.locator('#cards .p').count(), 6); await card(dad, 'Kit').waitFor(); await dad.locator('#specBtn', { hasText: '(4)' }).waitFor();
+});
+await step('confirming moves someone into the tree, with their family links', async () => {
+  await tap(mum, 'July'); assert.match(await mum.locator('#card').innerText(), /Child of Jess Oak and Joe Lark[\s\S]*Strong match/); assert.equal(await mum.locator('#card a').count(), 1); await mum.screenshot({ path: `${out}/spec-card.png` });
+  await mum.locator('#card').getByText('Confirm').click(); await mum.locator('#wz .pri').click(); await card(dad, 'July').waitFor();
+  await mum.click('#guide'); await wz(mum, 'Is Joe Lark family?').waitFor(); await mum.screenshot({ path: `${out}/spec-review.png` }); await wz(mum, 'Confirm').click(); await mum.locator('#wz .pri').click(); await wz(mum, 'Is Zed Zlo family?').waitFor(); await wz(mum, 'Stop').click();
+  await tap(dad, 'July'); assert.deepEqual(await rel(dad, 'Child of'), ['Jess Oak', 'Joe Lark']); await dad.keyboard.press('Escape');
+});
+await step('ruling someone out, putting them back, and undoing a confirmation', async () => {
+  await tap(mum, 'Zed'); await mum.locator('#card').getByText('Not family').click(); await card(mum, 'Zed').waitFor({ state: 'detached' }); await mum.click('#menu'); await wz(mum, 'Ruled out').click(); await wz(mum, 'Zed Zlo').click(); await card(mum, 'Zed').waitFor();
+  await undoLast(mum); await card(mum, 'Joe').waitFor(); await card(dad, 'Joe').waitFor({ state: 'detached' });
+  await tap(mum, 'Zoe'); await mum.locator('#card').getByText('Confirm').click(); await mum.locator('#wz').getByText(/linked to Zed Zlo/).waitFor(); await mum.locator('#wz .pri').click(); await card(dad, 'Zoe').waitFor();
+  await tap(mum, 'Zed'); await mum.locator('#card').getByText('Confirm').click(); assert.equal(await mum.locator('#wz select').first().inputValue(), 'parent'); await mum.locator('#wz .pri').click(); await card(dad, 'Zed').waitFor(); await tap(dad, 'Zoe'); assert.deepEqual(await rel(dad, 'Child of'), ['Zed Zlo']); await dad.keyboard.press('Escape');
+  await dad.locator('#specBtn').click(); await card(dad, 'Joe').waitFor(); await dad.screenshot({ path: `${out}/phone-spec.png` }); await dad.locator('#specBtn').click(); await card(dad, 'Zoe').waitFor();
+  await mum.click('#specBtn'); await card(mum, 'Moe').waitFor();
+});
+if (process.env.REAL) await step('the real files load', async () => {
+  const base = '/mnt/project-files/family-tree-setup/'; await load(mum, JSON.parse(await readFile(base + 'family-tree-starting-data.json', 'utf8')).people);
+  await mum.setInputFiles('#restore', base + 'suggested-relatives.json'); await mum.getByText('Load them').click();
+  for (const n of ['Kaitlyn', 'Olivia']) { await wz(mum, `Whose child is ${n}?`).waitFor(); await mum.locator('#wz .chips button').nth(2).click(); }
+  await mum.locator('h1', { hasText: 'Speculative Additions' }).waitFor(); await mum.waitForTimeout(1500); await mum.keyboard.press('Escape'); await mum.click('#fit'); await mum.waitForTimeout(900); console.log(await mum.locator('#cards .p.maybe').count(), await mum.locator('#cards .p.known').count()); await mum.screenshot({ path: `${out}/real-spec.png` });
+  await tap(mum, 'Meschulim'); await mum.waitForTimeout(900); await mum.screenshot({ path: `${out}/real-card.png` }); await mum.click('#specBtn'); await mum.waitForTimeout(900); await mum.screenshot({ path: `${out}/real-main.png` });
+});
 await step('signing out locks the page', async () => { await mum.screenshot({ path: `${out}/tree.png` }); await mum.keyboard.press('Escape'); await mum.click('#menu'); await mum.getByText('Sign out on this device').click(); await mum.locator('#login').waitFor(); assert.equal(await mum.locator('#cards .p').count(), 0); });
 assert.deepEqual(errors, []);
 await browser.close(); server.close(); console.log('site checks passed');

@@ -61,6 +61,15 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 .p.lit small{color:inherit}
 .p.lit .av{background:#fff;color:hsl(var(--h) 52% 30%)}
 .p.hit{outline:3px dashed var(--hl);outline-offset:3px}
+.p.maybe{border-style:dashed;border-width:2.5px}
+.p.maybe::after{content:"?";position:absolute;right:-9px;top:-11px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg);font:600 14px/1 Inter,sans-serif}
+.p.known{background:var(--bg);box-shadow:none}
+.spec #gens,.spec #wgens{display:none}
+.why{margin-top:12px}
+.why .sure{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;font-weight:600}
+.why .s1{background:var(--pri);border-color:var(--pri);color:var(--onpri)}
+.why a{color:var(--hl)}
+#wz .why{margin:0 0 16px}
 .far .p{justify-content:center;padding:4px}
 .far .p .av,.far .p small{display:none}
 .far .p b{font-size:22px;text-align:center;-webkit-line-clamp:2}
@@ -174,10 +183,11 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
   <div id="gens"></div>
 </main>
 <header id="bar">
-  <h1>Our family tree<small id="count"></small></h1>
+  <h1><span id="title">Our family tree</span><small id="count"></small></h1>
   <div class="ctl">
     <input id="find" type="search" placeholder="Find someone" aria-label="Find someone">
     <button class="pill pri" id="guide">Guided questions</button>
+    <button class="pill" id="specBtn" hidden></button>
     <button class="pill" id="menu">Menu</button>
   </div>
 </header>
@@ -216,6 +226,6 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 </div>
 
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js?v=4';
+import { firebaseConfig, familyEmail } from './config.js?v=5';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -183,7 +183,8 @@ function draw() {
     const b = el('button', 'p' + (p.died ? ' gone' : '')), av = el('span', 'av'), w = el('span');
     setAvatar(av, p); w.append(el('b', '', p.name), el('small', '', years(p))); b.append(av, w);
     b.style.cssText = `left:${pos[p.id].x}px;top:${pos[p.id].y}px;--h:${hueOf(p.id)}`; b.type = 'button';
-    b.setAttribute('aria-label', p.name + (years(p) ? ', ' + years(p) : ''));
+    b.setAttribute('aria-label', p.name + (years(p) ? ', ' + years(p) : '') + (p.maybe ? ', not confirmed' : ''));
+    if (spec) b.classList.add(p.maybe ? 'maybe' : 'known');
     b.onclick = () => { if (!moved) select(p.id); };
     cardsEl.append(b); cards[p.id] = b;
   });
@@ -330,7 +331,7 @@ function removal(p) {
   return [...R];
 }
 function select(id, keepCam) {
-  const p = byId[id]; if (!p) return; sel = id;
+  const p = byId[id]; if (!p) return; sel = id; if (spec) return specCard(p, keepCam);
   const c = $('#card'); c.hidden = false; c.replaceChildren();
   const x = el('button', '', '×'); x.id = 'close'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = () => closeCard();
   const top = el('div', 'top'), t = el('div'), av = el('span', 'av'); setAvatar(av, p); av.style.setProperty('--h', hueOf(id)); av.style.background = `hsl(${hueOf(id)} 50% var(--avl))`;
@@ -673,16 +674,18 @@ let pending = 0, saveNo = 0;
 const who = () => { try { return (localStorage.getItem('treeName') || '').slice(0, 40); } catch (e) { return ''; } };
 // Every save goes in as one unit together with a history entry holding the before and after, so it can be undone.
 // `into` says which entry each merged one became, for the list of recent changes.
-function commit(sets, dels = [], into = {}) {
+function commit(sets, dels = [], into = {}, also = null) {
   const next = {}; sets.forEach(p => next[p.id] = copy(clean(p))); dels.forEach(id => next[id] = null);
   const changes = Object.entries(next).map(([id, after]) => ({id, before: remote[id] || null, after, ...(into[id] ? {into: into[id]} : {})})).filter(c => !same(c.before, c.after));
-  return saveChanges(changes);
+  return saveChanges(changes, also);
 }
-async function saveChanges(changes) {
-  if (!changes.length) return true;
+// `also` can add writes that must happen together with these, such as marking a suggestion as confirmed
+async function saveChanges(changes, also = null) {
+  if (!changes.length && !also) return true;
   const b = fb.writeBatch(db), no = ++saveNo;
   changes.forEach(c => { const ref = fb.doc(db, 'people', c.id); if (c.after) { b.set(ref, c.after); remote[c.id] = copy(c.after); } else { b.delete(ref); delete remote[c.id]; } });
-  b.set(fb.doc(fb.collection(db, 'history')), {at: fb.serverTimestamp(), by: who(), changes});
+  if (changes.length) b.set(fb.doc(fb.collection(db, 'history')), {at: fb.serverTimestamp(), by: who(), changes});
+  if (also) also(b);
   pending++; setStatus(navigator.onLine === false ? 'You’re offline. Keep this page open and it will save when you reconnect.' : 'Saving…', navigator.onLine === false);
   try { await b.commit(); pending--; if (!pending && no === saveNo) { setStatus('Saved for the whole family'); setTimeout(() => no === saveNo && $('#status').textContent === 'Saved for the whole family' && setStatus(''), 2500); } return true; }
   catch (e) { pending--; console.error(e); setStatus('That change couldn’t be saved, so it was undone here. Please try again.', true); return false; }
@@ -698,7 +701,7 @@ function refresh() {
   if (fcs && !BRI[fcs]) fcs = null;
   draw(); renderLegend();
   $('#count').textContent = PEOPLE.length ? `${PEOPLE.length} ${PEOPLE.length === 1 ? 'person' : 'people'} · ${rows.length} generations` : '';
-  const none = !PEOPLE.length; $('#empty').hidden = !(ready && none); $('#zoom').hidden = none;
+  const none = !PEOPLE.length; $('#empty').hidden = !(ready && none) || spec; specBar(); $('#zoom').hidden = none;
   if (ready && none) { $('#seedFirst').hidden = false; }
   if (sel && !byId[sel]) { sel = null; $('#card').hidden = true; $('#hint').hidden = false; } else if (sel) select(sel, true);
   paintState(); apply();
@@ -750,7 +753,7 @@ function wizPerson(id, from = 0, ok) {
   for (let i = from; i < S.length; i++) if (S[i](i)) return;
   wizDone(id);
 }
-$('#guide').onclick = $('#seedGuide').onclick = () => wizOpen();
+$('#guide').onclick = $('#seedGuide').onclick = () => { if (spec) { later = new Set(); review(); } else wizOpen(); };
 $('#wz').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); const b = $('#wz .pri'); if (b) b.click(); } });
 
 // ---- recent changes, with undo
@@ -780,18 +783,163 @@ async function historyOpen() {
   $('#wz .acts').before(ul);
 }
 
+// ---- Speculative Additions: a second tree of people who might be family
+// Suggestions live in their own collection, so the family tree itself only changes when someone confirms one.
+let maybes = {}, maybeErr = false, spec = false, stopMaybe = null, later = new Set();
+const SURE = {1: 'Strong match', 2: 'Possible', 3: 'Same surname and area only'};
+const mainPeople = () => Object.entries(remote).map(([id, p]) => ({id, ...copy(p)}));
+const setPeople = l => { PEOPLE = l; byId = Object.fromEntries(l.map(p => [p.id, p])); };
+// run something against the real family tree, whichever tree is on screen
+function inMain(fn) { const keep = PEOPLE; setPeople(mainPeople()); try { return fn(); } finally { setPeople(keep); } }
+const plain = t => words(t || '').join(' ');
+// someone in the family tree, by id, or by name if that entry was merged or loaded again
+function findMain(id, name) { if (id && remote[id]) return id; const n = plain(name), hit = n ? Object.keys(remote).filter(i => plain(remote[i].name) === n) : []; return hit.length === 1 ? hit[0] : ''; }
+// a confirmed person who was later removed or undone goes back to being a suggestion
+function stateOf(id) { const m = maybes[id]; return !m ? '' : m.status === 'yes' && !findMain(m.main, m.name) ? 'open' : m.status; }
+const openIds = () => Object.keys(maybes).filter(i => stateOf(i) === 'open').sort((a, b) => maybes[a].sure - maybes[b].sure || maybes[a].order - maybes[b].order);
+function specPeople() {
+  const out = [], known = new Set(), node = i => 'm-' + i;
+  const ref = i => { const s = i && stateOf(i); if (s === 'open') return node(i); if (s === 'yes') { const x = findMain(maybes[i].main, maybes[i].name); known.add(x); return x; } return ''; };
+  openIds().forEach(i => {
+    const m = maybes[i], p = {id: node(i), maybe: i, name: m.name, born: m.born, died: m.died, note: m.note}, at = findMain(m.nearId, m.nearName); if (m.maiden) p.maiden = m.maiden;
+    let ps = [ref(m.parent), ref(m.parent2)].filter(Boolean), sp = ref(m.spouse);
+    if (at && m.near === 'child') { known.add(at); ps = [at, ...ps.filter(x => x !== at)]; }
+    if (at && m.near === 'partner') { known.add(at); sp = at; }
+    if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (sp) p.spouse = sp;
+    out.push(p);
+  });
+  // show the known relatives they join on to, and those relatives' parents, so it is clear where everyone fits
+  inMain(() => {
+    [...known].forEach(i => realParents(byId[i]).forEach(x => known.add(x.id)));
+    [...known].forEach(i => { const o = byId[i], p = {id: i, name: o.name, born: o.born, died: o.died, note: o.note}, ps = realParents(o).map(x => x.id).filter(x => known.has(x)); if (o.maiden) p.maiden = o.maiden; if (o.photos) p.photos = o.photos; if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (o.spouse && known.has(o.spouse)) { p.spouse = o.spouse; if (o.former) p.former = 1; } out.push(p); });
+  });
+  return out;
+}
+const showPeople = () => setPeople(spec ? specPeople() : mainPeople());
+function setSpec(on) {
+  spec = on; sel = null; fcs = null; $('#card').hidden = true; $('#hint').hidden = false; $('#find').value = ''; firstView = true; later = new Set(); document.body.classList.toggle('spec', on); showPeople(); refresh();
+  if (on && maybeErr) rulesNote();
+}
+const rulesNote = () => wizShow({h: 'One setup step is left', sub: 'Speculative Additions needs the new database rules. In the Firebase console, open Firestore Database, then Rules, paste in the latest firestore.rules and press Publish. Then reload this page. The family tree itself is not affected.', btns: [['Close', wizClose, 'pri']]});
+function specBar() {
+  const n = openIds().length, b = $('#specBtn'); b.hidden = !spec && !n; b.textContent = spec ? 'Back to the family tree' : `Speculative Additions (${n})`;
+  $('#guide').textContent = spec ? 'Review one by one' : 'Guided questions'; $('#guide').disabled = spec && !n;
+  $('#title').textContent = spec ? 'Speculative Additions' : 'Our family tree';
+  $('#hint').textContent = spec ? (n ? 'Nobody with a dashed border is in the family tree yet · tap one to see why they might be family' : 'Nothing left to review') : HINT;
+  if (spec) $('#count').textContent = n ? `${n} to review` : 'nothing left to review';
+}
+const HINT = $('#hint').textContent;
+$('#specBtn').onclick = () => setSpec(!spec);
+const saveMaybes = async all => { const b = fb.writeBatch(db); Object.entries(all).forEach(([i, m]) => b.set(fb.doc(db, 'maybes', i), m)); await b.commit(); };
+const mark = (i, status, main) => b => { const m = {...copy(maybes[i]), status, by: who()}; delete m.main; if (main) m.main = main; maybes[i] = m; b.set(fb.doc(db, 'maybes', i), m); };
+function decide(i, status) { closeCard(); return saveChanges([], mark(i, status)); }
+// the reasons and the sources, used on the card and in the review
+function whyBlock(m) {
+  const d = el('div', 'why'); d.append(el('span', 'sure s' + m.sure, SURE[m.sure] || ''), el('p', 'note', m.why));
+  if (m.src.length) { const l = el('p', 'rel', 'Sources: '); m.src.forEach((s, k) => { if (!/^https?:\/\//.test(s.u)) return; const a = el('a', '', s.t); a.href = s.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; if (k) l.append(' · '); l.append(a); }); d.append(l); }
+  return d;
+}
+function fits(m) {
+  const at = findMain(m.nearId, m.nearName), nm = i => i && maybes[i] ? maybes[i].name : '', on = at ? remote[at].name : m.nearName;
+  const t = [m.near === 'child' ? `Child of ${[on, nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : m.near === 'partner' ? `Partner of ${on}` : '', m.near !== 'child' && m.parent ? `Child of ${[nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : '', m.near !== 'partner' && m.spouse ? `Partner of ${nm(m.spouse)}` : ''].filter(Boolean);
+  return t.join('. ') || 'How they would connect is not known yet';
+}
+function specCard(p, keepCam) {
+  const c = $('#card'), m = p.maybe && maybes[p.maybe]; c.hidden = false; c.replaceChildren();
+  const x = el('button', '', '×'); x.id = 'close'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = () => closeCard();
+  const top = el('div', 'top'), t = el('div'), av = el('span', 'av'); setAvatar(av, p); av.style.setProperty('--h', hueOf(p.id));
+  t.append(el('h2', '', p.name), ...(p.maiden ? [el('div', 'yrs', `née ${p.maiden}`)] : []), ...(years(p) ? [el('div', 'yrs', years(p))] : [])); top.append(av, t); c.append(x, top);
+  const a = el('div', 'acts'), btn = (l, fn, cls) => { const b = el('button', 'pill' + (cls ? ' ' + cls : ''), l); b.type = 'button'; b.onclick = fn; a.append(b); };
+  if (m) { c.append(el('p', 'rel', fits(m)), whyBlock(m)); btn('Confirm', () => confirmMaybe(p.maybe), 'pri'); btn('Not family', () => decide(p.maybe, 'no'), 'warn'); }
+  else { c.append(el('p', 'note', 'Already in the family tree.')); btn('See them there', () => { const id = p.id; setSpec(false); select(id); }); }
+  c.append(a); $('#hint').hidden = true; paintState(); if (!keepCam) centerOn([p.id], Math.max(GL.s, .85));
+}
+// one suggestion at a time
+function review() {
+  const left = openIds(), i = left.find(x => !later.has(x));
+  if (!i) return wizShow({h: left.length ? 'That’s everyone for now' : 'Everyone has been reviewed', sub: left.length ? `${left.length} skipped. They stay here until someone decides.` : 'Nothing is waiting.', btns: [['Close', wizClose, 'pri']]});
+  const m = maybes[i], skip = () => { later.add(i); review(); };
+  wizShow({h: `Is ${m.name} family?`, sub: [years(m), m.maiden && 'née ' + m.maiden, fits(m)].filter(Boolean).join(' · '), btns: [['Stop', wizClose], ['Not sure', skip], ['Not family', () => { later.add(i); decide(i, 'no'); review(); }, 'warn'], ['Confirm', () => confirmMaybe(i, review), 'pri']]});
+  $('#wz .acts').before(whyBlock(m));
+}
+function ruledOut() {
+  const l = Object.keys(maybes).filter(i => stateOf(i) === 'no');
+  wizShow({h: 'Ruled out', sub: l.length ? 'Tap anyone to put them back in Speculative Additions.' : 'Nobody has been ruled out.', chips: l.map(i => [maybes[i].name, () => { decide(i, 'open'); wizClose(); }]), btns: [['Close', wizClose, 'pri']]});
+}
+// ---- moving someone into the family tree
+const RELS = [['Child of', 'child'], ['Partner of', 'partner'], ['Parent of', 'parent'], ['Brother or sister of', 'sibling'], ['Not connected yet', '']];
+function guess(m) {
+  const at = findMain(m.nearId, m.nearName); if (m.near && at) return [m.near, at];
+  for (const [k, r] of [['parent', 'child'], ['parent2', 'child'], ['spouse', 'partner']]) { const o = m[k]; if (o && stateOf(o) === 'yes') return [r, findMain(maybes[o].main, maybes[o].name)]; }
+  // a confirmed child or partner points back at this person
+  const me = Object.keys(maybes).find(i => maybes[i] === m), back = Object.keys(maybes).find(i => stateOf(i) === 'yes' && [maybes[i].parent, maybes[i].parent2, maybes[i].spouse].includes(me));
+  return back ? [maybes[back].spouse === me ? 'partner' : 'parent', findMain(maybes[back].main, maybes[back].name)] : ['', ''];
+}
+function confirmMaybe(i, then = wizClose) {
+  const m = maybes[i]; if (!m || stateOf(i) !== 'open') return then(); const [r0, o0] = guess(m), wait = !r0 && [m.parent, m.parent2, m.spouse].filter(x => x && stateOf(x) === 'open').map(x => maybes[x].name);
+  wizShow({h: `Add ${m.name} to the family tree`, sub: wait && wait.length ? `${m.name} is linked to ${wait.join(' and ')}, who ${wait.length > 1 ? 'aren’t' : 'isn’t'} confirmed yet. You can confirm them first, or choose another connection.` : 'Check how they connect, then add them.', btns: [['Cancel', then], ['Add to the family tree', () => {
+    if (rel.value && !of.value) { miss.hidden = false; return; }
+    place(m, rel.value, of.value, id => mark(i, 'yes', id), then);
+  }, 'pri']]});
+  const ac = $('#wz .acts'), h = el('div'), rel = pickField(h, 'They are', RELS, r0), of = pickField(h, 'Who?', [['Choose…', ''], ...inMain(() => PEOPLE.sort((a, b) => a.name.localeCompare(b.name)).map(p => [entry(p), p.id]))], o0), miss = el('p', 'err', 'Choose who they are connected to.');
+  miss.hidden = true; miss.setAttribute('role', 'alert'); const sync = () => { of.parentNode.hidden = !rel.value; }; rel.onchange = sync; sync(); ac.before(h, miss);
+}
+// add person v as the `rel` of `of`; asks first when they may be there already or when a child has two possible parents
+function place(v, rel, of, also, then, sure) {
+  const stop = t => wizShow({h: 'They weren’t added', sub: t, btns: [['Close', then, 'pri']]});
+  if (of && !remote[of]) return stop('Someone else just removed the person they connect to.');
+  const save = ex => {
+    const r = inMain(() => {
+      const o = byId[of]; let k = rel;
+      if (rel === 'parent') { const n = realParents(o).length; if (n > 1) return null; if (n) k = 'parent2'; }
+      const r = k ? addRel(k, of, v, ex) : {np: {id: newId(), name: v.name, born: v.born || '', died: v.died || '', note: v.note || '', ...(v.maiden ? {maiden: v.maiden} : {})}}; r.ops = r.ops || [r.np];
+      const hist = commit(r.ops, [], {}, also && also(r.np.id)); return {id: r.np.id, hist};
+    });
+    if (!r) return stop('That person already has two parents in the tree. Change their family links first.');
+    closeCard(); showPeople(); refresh(); then(r.id);
+  };
+  const kid = () => {
+    if (sure) return save(sure);
+    const ch = rel === 'child' && inMain(() => kidChoices(of)); if (!ch) return save({});
+    const p2 = [v.parent, v.parent2].map(i => i && stateOf(i) === 'yes' ? findMain(maybes[i].main, maybes[i].name) : '').find(x => x && x !== of), hit = ch.find(([, ex]) => ex.parent2 === p2); if (hit) return save(hit[1]);
+    wizShow({h: `Whose child is ${first(v)}?`, chips: ch.map(([t, ex]) => [t, () => save(ex)]), btns: [['Cancel', then]]});
+  };
+  const twin = inMain(() => PEOPLE.map(p => [plain(p.name) === plain(v.name) ? 99 : alike(v, p), p]).filter(([n, p]) => n >= 6 || (of && first(p).toLowerCase() === first(v).toLowerCase() && ((rel === 'partner' && spousesOf(byId[of]).includes(p)) || (rel === 'child' && kidsOf(byId[of]).includes(p))))).sort((a, b) => b[0] - a[0]).map(([, p]) => [p.id, entry(p)])[0]);
+  if (!twin) return kid();
+  wizShow({h: `Is ${v.name} already in the tree?`, sub: `There is already an entry for ${twin[1]}.`, btns: [['Cancel', then], ['No, add them', kid], ['Yes, same person', () => { if (also) saveChanges([], also(twin[0])); closeCard(); then(twin[0]); }, 'pri']]});
+}
+// ---- loading a file of suggestions, which can also hold people the family has already confirmed
+function loadSuggestions(d) {
+  const ok = Object.entries(d.people || {}).every(([i, m]) => /^[\w-]{1,40}$/.test(i) && m && typeof m.name === 'string' && m.name && Array.isArray(m.src)), add = Array.isArray(d.add) ? d.add : [];
+  if (!ok) return wizShow({h: 'That file can’t be read', sub: 'Choose the file of suggested relatives.', btns: [['Close', wizClose, 'pri']]});
+  const fresh = Object.fromEntries(Object.entries(d.people || {}).filter(([i]) => !maybes[i])), n = Object.keys(fresh).length;
+  if (n && maybeErr) return rulesNote();
+  wizShow({h: 'Load suggested relatives?', sub: [add.length && `${add.map(p => p.name).join(', ')} will be added to the family tree itself.`, n ? `${n} people will go into Speculative Additions, where nothing counts until someone confirms it.` : 'The suggestions in this file are already loaded.'].filter(Boolean).join(' '), btns: [['Cancel', wizClose], ['Load them', async () => {
+    wizClose();
+    try { if (n) await saveMaybes(fresh); } catch (e) { console.error(e); return setStatus('Couldn’t load the suggestions. Please try again.', true); }
+    let k = 0; const next = () => { const p = add[k++]; if (!p) { wizClose(); return setSpec(!!openIds().length); } step(p); };
+    const step = p => {
+      const at = findMain(p.nearId, p.nearName); if (p.near && at) return place(p, p.near, at, null, next);
+      const ch = (p.ask || []).map(q => findMain(q.id, q.name)).filter(Boolean);
+      if (!ch.length) return wizShow({h: `${p.name} wasn’t added`, sub: 'The relative they connect to isn’t in the tree under the name I expected. You can add them by hand.', btns: [['Next', () => next(), 'pri']]});
+      wizShow({h: `Whose child is ${first(p)}?`, chips: ch.map(i => { const ps = inMain(() => curPartners(byId[i])); return [[remote[i], ...ps].map(x => x.name).join(' and '), () => place(p, 'child', i, null, next, ps.length === 1 ? {parent2: ps[0].id} : null)]; }), btns: [['Skip', () => next()]]});
+    };
+    next();
+  }, 'pri']]});
+}
+
 // ---- backup and restore
 async function backupSave() {
   setStatus('Preparing your backup…');
   try {
-    const out = {familyTree: 1, saved: new Date().toISOString(), people: copy(remote), photos: {}, thumbs: {}};
+    const out = {familyTree: 1, saved: new Date().toISOString(), people: copy(remote), photos: {}, thumbs: {}, maybes: copy(maybes)};
     for (const id of new Set(Object.values(remote).flatMap(p => p.photos || []))) for (const k of ['photos', 'thumbs']) { const s = await fb.getDoc(fb.doc(db, k, id)); if (s.exists()) out[k][id] = s.data().d; }
     const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], {type: 'application/json'})); a.download = `family-tree-backup-${out.saved.slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); setStatus('Backup downloaded'); setTimeout(() => $('#status').textContent === 'Backup downloaded' && setStatus(''), 2500);
   } catch (e) { console.error(e); setStatus('Couldn’t make the backup. Please try again.', true); }
 }
 $('#restore').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return; let d, n;
-  try { d = JSON.parse(await f.text()); if (d.familyTree !== 1 || !d.people) throw 0; Object.entries(d.people).forEach(([id, p]) => { if (!/^[\w-]{1,40}$/.test(id) || typeof p.name !== 'string' || !p.name) throw 0; }); n = Object.keys(d.people).length; if (!n) throw 0; }
+  try { d = JSON.parse(await f.text()); if (d.familySuggestions === 1) return loadSuggestions(d); if (d.familyTree !== 1 || !d.people) throw 0; Object.entries(d.people).forEach(([id, p]) => { if (!/^[\w-]{1,40}$/.test(id) || typeof p.name !== 'string' || !p.name) throw 0; }); n = Object.keys(d.people).length; if (!n) throw 0; }
   catch (err) { return wizShow({h: 'That isn’t a family tree backup', sub: 'Choose a file that was downloaded from this site.', btns: [['Close', wizClose, 'pri']]}); }
   const have = Object.keys(remote).length;
   wizShow({h: `Load ${n} people from this backup?`, sub: have ? `This replaces the ${have} people in the tree now. You can undo it from Recent changes.` : 'They’ll be added for the whole family.', btns: [['Cancel', wizClose], ['Load them', async () => {
@@ -799,15 +947,19 @@ $('#restore').addEventListener('change', async e => {
     try {
       for (const id of new Set(Object.values(d.people).flatMap(p => p.photos || []))) for (const k of ['photos', 'thumbs']) { if (!(d[k] || {})[id]) continue; const ref = fb.doc(db, k, id); if (!(await fb.getDoc(ref)).exists()) await fb.setDoc(ref, {d: d[k][id]}); }
       const changes = []; Object.entries(d.people).forEach(([id, p]) => changes.push({id, before: remote[id] || null, after: copy(clean(p))})); Object.keys(remote).forEach(id => { if (!d.people[id]) changes.push({id, before: remote[id], after: null}); });
-      firstView = true; await saveChanges(changes.filter(c => !same(c.before, c.after)));
+      firstView = true; if (!maybeErr && d.maybes && Object.keys(d.maybes).length) await saveMaybes(d.maybes);
+      await saveChanges(changes.filter(c => !same(c.before, c.after)));
     } catch (err) { console.error(err); setStatus('Couldn’t load the backup. Please try again.', true); }
   }, 'pri']]});
 });
 $('#menu').onclick = () => wizShow({h: 'Family tree', chips: [
-  ['Find duplicates', dupesOpen],
+  spec ? ['Back to the family tree', () => { wizClose(); setSpec(false); }] : ['Speculative Additions', () => { wizClose(); setSpec(true); }],
+  ...(spec ? [] : [['Find duplicates', dupesOpen]]),
   ['Recent changes and undo', historyOpen],
+  ...(spec ? [['Ruled out', ruledOut]] : []),
   ['Download a backup', () => { wizClose(); backupSave(); }],
   ['Load a backup', () => { wizClose(); $('#restore').click(); }],
+  ['Load suggested relatives', () => { wizClose(); $('#restore').click(); }],
   ['Sign out on this device', async () => { await fb.signOut(auth); location.reload(); }]
 ], btns: [['Close', wizClose, 'pri']]});
 $('#seedRestore').onclick = () => $('#restore').click();
@@ -835,9 +987,14 @@ function openTree() {
   if (stop) stop();
   stop = fb.onSnapshot(fb.collection(db, 'people'), s => {
     if (s.metadata.fromCache && !s.docs.length && !ready) return;
-    remote = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); PEOPLE = s.docs.map(d => ({id: d.id, ...copy(d.data())}));
+    remote = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); showPeople();
     if (!ready) { ready = true; setStatus(''); } refresh();
   }, e => { console.error(e); setStatus('Couldn’t load the family tree. Reload the page to try again.', true); });
+  if (stopMaybe) stopMaybe();
+  stopMaybe = fb.onSnapshot(fb.collection(db, 'maybes'), s => {
+    maybeErr = false; maybes = Object.fromEntries(s.docs.map(d => [d.id, d.data()]));
+    if (!ready) return; if (spec) { showPeople(); refresh(); } else specBar();
+  }, () => { maybeErr = true; if (ready) specBar(); });
 }
 if (!firebaseConfig.projectId) { login.hidden = false; lf.hidden = true; lockMsg('The family tree is still being set up. Please check back soon.'); }
 else {
