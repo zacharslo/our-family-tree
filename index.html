@@ -64,6 +64,7 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 .p.maybe{border-style:dashed;border-width:2.5px}
 .p.maybe::after{content:"?";position:absolute;right:-9px;top:-11px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg);font:600 14px/1 Inter,sans-serif}
 .p.known{background:var(--bg);box-shadow:none}
+.p.check::after{content:"!";position:absolute;right:-9px;top:-11px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg);font:700 14px/1 Inter,sans-serif}
 .spec #gens,.spec #wgens{display:none}
 .why{margin-top:12px}
 .why .sure{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;font-weight:600}
@@ -226,6 +227,6 @@ input[type=search]{height:44px;width:min(220px,46vw);border:1px solid var(--line
 </div>
 
 
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

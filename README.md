@@ -33,6 +33,8 @@ Load more with **Menu, Load suggested relatives** and a file like this:
 
 `near` is `child`, `partner` or `parent` and says how they join someone in the tree; `parent`, `parent2` and `spouse`
 point at other suggestions. `sure` is 1 (strong), 2 (possible) or 3 (same surname and area only).
+With `near` set to `check` the entry is a note that a detail of someone already in the tree (`nearId`) may be wrong;
+`sure` is then 1 (can't be right), 2 (probably wrong) or 3 (worth checking).
 Suggestions already loaded are skipped. An `add` list holds people to put straight into the tree.
 Never commit a real file here: this repository is public.
 

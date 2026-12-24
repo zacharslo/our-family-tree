@@ -167,7 +167,7 @@ await step('confirming moves someone into the tree, with their family links', as
   await tap(dad, 'July'); assert.deepEqual(await rel(dad, 'Child of'), ['Jess Oak', 'Joe Lark']); await dad.keyboard.press('Escape');
 });
 await step('ruling someone out, putting them back, and undoing a confirmation', async () => {
-  await tap(mum, 'Zed'); await mum.locator('#card').getByText('Not family').click(); await card(mum, 'Zed').waitFor({ state: 'detached' }); await mum.click('#menu'); await wz(mum, 'Ruled out').click(); await wz(mum, 'Zed Zlo').click(); await card(mum, 'Zed').waitFor();
+  await tap(mum, 'Zed'); await mum.locator('#card').getByText('Not family').click(); await card(mum, 'Zed').waitFor({ state: 'detached' }); await mum.click('#menu'); await wz(mum, 'Ruled out or settled').click(); await wz(mum, 'Zed Zlo').click(); await card(mum, 'Zed').waitFor();
   await undoLast(mum); await card(mum, 'Joe').waitFor(); await card(dad, 'Joe').waitFor({ state: 'detached' });
   await tap(mum, 'Zoe'); await mum.locator('#card').getByText('Confirm').click(); await mum.locator('#wz').getByText(/linked to Zed Zlo/).waitFor(); await mum.locator('#wz .pri').click(); await card(dad, 'Zoe').waitFor();
   await tap(mum, 'Zed'); await mum.locator('#card').getByText('Confirm').click(); assert.equal(await mum.locator('#wz select').first().inputValue(), 'parent'); await mum.locator('#wz .pri').click(); await card(dad, 'Zed').waitFor(); await tap(dad, 'Zoe'); assert.deepEqual(await rel(dad, 'Child of'), ['Zed Zlo']); await dad.keyboard.press('Escape');
@@ -180,6 +180,16 @@ await step('a suggested parent stands above the person in the tree', async () =>
   await card(mum, 'Pat').waitFor(); const y = async n => parseFloat(await card(mum, n).evaluate(e => e.style.top)); assert.ok(await y('Pat') < await y('Moe'));
   await tap(mum, 'Pat'); assert.match(await mum.locator('#card').innerText(), /Parent of Moe Oak/); await mum.locator('#card').getByText('Confirm').click(); await mum.locator('#wz .pri').click(); await card(dad, 'Pat').waitFor();
   await tap(dad, 'Moe'); assert.deepEqual(await rel(dad, 'Child of'), ['Pat Oak']); await dad.keyboard.press('Escape'); await mum.click('#specBtn');
+});
+await step('a possible mistake is marked on the person, and can be settled or brought back', async () => {
+  const chk = (nearId, nearName, why, sure) => ({ name: nearName, sure, order: 1, near: 'check', nearId, nearName, why, src: [], status: 'open' });
+  const people = { c1: chk('mo', 'Moe Oak', 'Born after his own daughter', 1), c2: chk('ad', 'Ada Elm', 'The year disagrees with an obituary', 3), c3: chk('gone', 'Nobody Here', 'No longer in the tree', 3) }, before = await dad.locator('#cards .p').count();
+  await writeFile(`${out}/check.json`, JSON.stringify({ familySuggestions: 1, people })); await mum.setInputFiles('#restore', `${out}/check.json`); await wz(mum, /3 possible mistakes/).waitFor(); await mum.getByText('Load them').click();
+  await mum.locator('#cards .p.check').nth(1).waitFor(); assert.equal(await mum.locator('#cards .p.check').count(), 2); assert.equal(await dad.locator('#cards .p').count(), before);
+  await tap(mum, 'Moe'); assert.match(await mum.locator('#card').innerText(), /Can’t be right[\s\S]*Born after his own daughter/); await mum.screenshot({ path: `${out}/check-card.png` }); await mum.locator('#card').getByText('Ours is right').click(); await mum.locator('#cards .p.check').nth(1).waitFor({ state: 'detached' });
+  await mum.click('#menu'); await wz(mum, 'Ruled out or settled').click(); await wz(mum, 'Moe Oak').click(); await mum.locator('#cards .p.check').nth(1).waitFor();
+  await mum.click('#guide'); await wz(mum, /Is this right for Moe Oak/).waitFor(); await wz(mum, 'It’s fixed now').click(); await mum.locator('#cards .p.check').nth(1).waitFor({ state: 'detached' }); await mum.waitForTimeout(300); if (await mum.locator('#wz').isVisible()) await mum.locator('#wz .acts button', { hasText: /Stop|Close/ }).first().click();
+  await mum.click('#specBtn'); await card(mum, 'Moe').waitFor();
 });
 if (process.env.REAL) await step('the real files load', async () => {
   const base = '/mnt/project-files/family-tree-setup/'; await load(mum, JSON.parse(await readFile(base + 'family-tree-starting-data.json', 'utf8')).people);

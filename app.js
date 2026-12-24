@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js?v=6';
+import { firebaseConfig, familyEmail } from './config.js?v=7';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -183,8 +183,8 @@ function draw() {
     const b = el('button', 'p' + (p.died ? ' gone' : '')), av = el('span', 'av'), w = el('span');
     setAvatar(av, p); w.append(el('b', '', p.name), el('small', '', years(p))); b.append(av, w);
     b.style.cssText = `left:${pos[p.id].x}px;top:${pos[p.id].y}px;--h:${hueOf(p.id)}`; b.type = 'button';
-    b.setAttribute('aria-label', p.name + (years(p) ? ', ' + years(p) : '') + (p.maybe ? ', not confirmed' : ''));
-    if (spec) b.classList.add(p.maybe ? 'maybe' : 'known');
+    b.setAttribute('aria-label', p.name + (years(p) ? ', ' + years(p) : '') + (p.maybe ? ', not confirmed' : p.check ? ', may need a correction' : ''));
+    if (spec) b.classList.add(p.maybe ? 'maybe' : 'known'); if (spec && p.check) b.classList.add('check');
     b.onclick = () => { if (!moved) select(p.id); };
     cardsEl.append(b); cards[p.id] = b;
   });
@@ -786,7 +786,9 @@ async function historyOpen() {
 // ---- Speculative Additions: a second tree of people who might be family
 // Suggestions live in their own collection, so the family tree itself only changes when someone confirms one.
 let maybes = {}, maybeErr = false, spec = false, stopMaybe = null, later = new Set();
-const SURE = {1: 'Strong match', 2: 'Possible', 3: 'Same surname and area only'};
+const SURE = {1: 'Strong match', 2: 'Possible', 3: 'Same surname and area only'}, CHECK = {1: 'Can’t be right', 2: 'Probably wrong', 3: 'Worth checking'};
+// a note that a detail of someone already in the tree may be wrong, rather than a new person
+const isCheck = m => m.near === 'check';
 const mainPeople = () => Object.entries(remote).map(([id, p]) => ({id, ...copy(p)}));
 const setPeople = l => { PEOPLE = l; byId = Object.fromEntries(l.map(p => [p.id, p])); };
 // run something against the real family tree, whichever tree is on screen
@@ -795,12 +797,13 @@ const plain = t => words(t || '').join(' ');
 // someone in the family tree, by id, or by name if that entry was merged or loaded again
 function findMain(id, name) { if (id && remote[id]) return id; const n = plain(name), hit = n ? Object.keys(remote).filter(i => plain(remote[i].name) === n) : []; return hit.length === 1 ? hit[0] : ''; }
 // a confirmed person who was later removed or undone goes back to being a suggestion
-function stateOf(id) { const m = maybes[id]; return !m ? '' : m.status === 'yes' && !findMain(m.main, m.name) ? 'open' : m.status; }
+function stateOf(id) { const m = maybes[id]; return !m || (isCheck(m) && !findMain(m.nearId, m.nearName)) ? '' : isCheck(m) ? m.status : m.status === 'yes' && !findMain(m.main, m.name) ? 'open' : m.status; }
 const openIds = () => Object.keys(maybes).filter(i => stateOf(i) === 'open').sort((a, b) => maybes[a].sure - maybes[b].sure || maybes[a].order - maybes[b].order);
 function specPeople() {
-  const out = [], known = new Set(), above = {}, node = i => 'm-' + i;
+  const out = [], known = new Set(), above = {}, checks = {}, node = i => 'm-' + i;
   const ref = i => { const s = i && stateOf(i); if (s === 'open') return node(i); if (s === 'yes') { const x = findMain(maybes[i].main, maybes[i].name); known.add(x); return x; } return ''; };
   openIds().forEach(i => {
+    if (isCheck(maybes[i])) { const x = findMain(maybes[i].nearId, maybes[i].nearName); known.add(x); (checks[x] = checks[x] || []).push(i); return; }
     const m = maybes[i], p = {id: node(i), maybe: i, name: m.name, born: m.born, died: m.died, note: m.note}, at = findMain(m.nearId, m.nearName); if (m.maiden) p.maiden = m.maiden;
     let ps = [ref(m.parent), ref(m.parent2)].filter(Boolean), sp = ref(m.spouse);
     if (at && m.near === 'child') { known.add(at); ps = [at, ...ps.filter(x => x !== at)]; }
@@ -812,7 +815,7 @@ function specPeople() {
   // show the known relatives they join on to, and those relatives' parents, so it is clear where everyone fits
   inMain(() => {
     [...known].forEach(i => realParents(byId[i]).forEach(x => known.add(x.id)));
-    [...known].forEach(i => { const o = byId[i], p = {id: i, name: o.name, born: o.born, died: o.died, note: o.note}, ps = [...realParents(o).map(x => x.id).filter(x => known.has(x)), ...(above[i] || [])]; if (o.maiden) p.maiden = o.maiden; if (o.photos) p.photos = o.photos; if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (o.spouse && known.has(o.spouse)) { p.spouse = o.spouse; if (o.former) p.former = 1; } out.push(p); });
+    [...known].forEach(i => { const o = byId[i], p = {id: i, name: o.name, born: o.born, died: o.died, note: o.note}, ps = [...realParents(o).map(x => x.id).filter(x => known.has(x)), ...(above[i] || [])]; if (o.maiden) p.maiden = o.maiden; if (o.photos) p.photos = o.photos; if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (o.spouse && known.has(o.spouse)) { p.spouse = o.spouse; if (o.former) p.former = 1; } if (checks[i]) p.check = checks[i]; out.push(p); });
   });
   return out;
 }
@@ -826,7 +829,7 @@ function specBar() {
   const n = openIds().length, b = $('#specBtn'); b.hidden = !spec && !n; b.textContent = spec ? 'Back to the family tree' : `Speculative Additions (${n})`;
   $('#guide').textContent = spec ? 'Review one by one' : 'Guided questions'; $('#guide').disabled = spec && !n;
   $('#title').textContent = spec ? 'Speculative Additions' : 'Our family tree';
-  $('#hint').textContent = spec ? (n ? 'Nobody with a dashed border is in the family tree yet · tap one to see why they might be family' : 'Nothing left to review') : HINT;
+  $('#hint').textContent = spec ? (n ? 'Dashed border: not in the family tree yet · “!”: a detail that may be wrong · tap one to see why' : 'Nothing left to review') : HINT;
   if (spec) $('#count').textContent = n ? `${n} to review` : 'nothing left to review';
 }
 const HINT = $('#hint').textContent;
@@ -836,7 +839,7 @@ const mark = (i, status, main) => b => { const m = {...copy(maybes[i]), status, 
 function decide(i, status) { closeCard(); return saveChanges([], mark(i, status)); }
 // the reasons and the sources, used on the card and in the review
 function whyBlock(m) {
-  const d = el('div', 'why'); d.append(el('span', 'sure s' + m.sure, SURE[m.sure] || ''), el('p', 'note', m.why));
+  const d = el('div', 'why'); d.append(el('span', 'sure s' + m.sure, (isCheck(m) ? CHECK : SURE)[m.sure] || ''), el('p', 'note', m.why));
   if (m.src.length) { const l = el('p', 'rel', 'Sources: '); m.src.forEach((s, k) => { if (!/^https?:\/\//.test(s.u)) return; const a = el('a', '', s.t); a.href = s.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; if (k) l.append(' · '); l.append(a); }); d.append(l); }
   return d;
 }
@@ -852,7 +855,10 @@ function specCard(p, keepCam) {
   t.append(el('h2', '', p.name), ...(p.maiden ? [el('div', 'yrs', `née ${p.maiden}`)] : []), ...(years(p) ? [el('div', 'yrs', years(p))] : [])); top.append(av, t); c.append(x, top);
   const a = el('div', 'acts'), btn = (l, fn, cls) => { const b = el('button', 'pill' + (cls ? ' ' + cls : ''), l); b.type = 'button'; b.onclick = fn; a.append(b); };
   if (m) { c.append(el('p', 'rel', fits(m)), whyBlock(m)); btn('Confirm', () => confirmMaybe(p.maybe), 'pri'); btn('Not family', () => decide(p.maybe, 'no'), 'warn'); }
-  else { c.append(el('p', 'note', 'Already in the family tree.')); btn('See them there', () => { const id = p.id; setSpec(false); select(id); }); }
+  else {
+    c.append(el('p', 'note', p.check ? 'Already in the family tree, but something here may be wrong.' : 'Already in the family tree.'));
+    (p.check || []).forEach(i => { const d = el('div', 'acts'); [['It’s fixed now', 'yes', ' pri'], ['Ours is right', 'no', '']].forEach(([l, st, cls]) => { const b = el('button', 'pill' + cls, l); b.type = 'button'; b.onclick = () => decide(i, st); d.append(b); }); c.append(whyBlock(maybes[i]), d); });
+    btn('See them there', () => { const id = p.id; setSpec(false); select(id); }); }
   c.append(a); $('#hint').hidden = true; paintState(); if (!keepCam) centerOn([p.id], Math.max(GL.s, .85));
 }
 // one suggestion at a time
@@ -860,12 +866,17 @@ function review() {
   const left = openIds(), i = left.find(x => !later.has(x));
   if (!i) return wizShow({h: left.length ? 'That’s everyone for now' : 'Everyone has been reviewed', sub: left.length ? `${left.length} skipped. They stay here until someone decides.` : 'Nothing is waiting.', btns: [['Close', wizClose, 'pri']]});
   const m = maybes[i], skip = () => { later.add(i); review(); };
+  if (isCheck(m)) {
+    const at = findMain(m.nearId, m.nearName), done = st => { later.add(i); decide(i, st); review(); };
+    wizShow({h: `Is this right for ${remote[at].name}?`, sub: inMain(() => entry(byId[at])), btns: [['Stop', wizClose], ['Not sure', skip], ['Ours is right', () => done('no')], ['It’s fixed now', () => done('yes')], ['See them there', () => { wizClose(); setSpec(false); select(at); }, 'pri']]});
+    return $('#wz .acts').before(whyBlock(m));
+  }
   wizShow({h: `Is ${m.name} family?`, sub: [years(m), m.maiden && 'née ' + m.maiden, fits(m)].filter(Boolean).join(' · '), btns: [['Stop', wizClose], ['Not sure', skip], ['Not family', () => { later.add(i); decide(i, 'no'); review(); }, 'warn'], ['Confirm', () => confirmMaybe(i, review), 'pri']]});
   $('#wz .acts').before(whyBlock(m));
 }
 function ruledOut() {
-  const l = Object.keys(maybes).filter(i => stateOf(i) === 'no');
-  wizShow({h: 'Ruled out', sub: l.length ? 'Tap anyone to put them back in Speculative Additions.' : 'Nobody has been ruled out.', chips: l.map(i => [maybes[i].name, () => { decide(i, 'open'); wizClose(); }]), btns: [['Close', wizClose, 'pri']]});
+  const l = Object.keys(maybes).filter(i => stateOf(i) === 'no' || (isCheck(maybes[i]) && stateOf(i) === 'yes'));
+  wizShow({h: 'Ruled out or settled', sub: l.length ? 'Tap one to put it back in Speculative Additions.' : 'Nothing has been ruled out.', chips: l.map(i => [maybes[i].name, () => { decide(i, 'open'); wizClose(); }]), btns: [['Close', wizClose, 'pri']]});
 }
 // ---- moving someone into the family tree
 const RELS = [['Child of', 'child'], ['Partner of', 'partner'], ['Parent of', 'parent'], ['Brother or sister of', 'sibling'], ['Not connected yet', '']];
@@ -913,9 +924,9 @@ function place(v, rel, of, also, then, sure) {
 function loadSuggestions(d) {
   const ok = Object.entries(d.people || {}).every(([i, m]) => /^[\w-]{1,40}$/.test(i) && m && typeof m.name === 'string' && m.name && Array.isArray(m.src)), add = Array.isArray(d.add) ? d.add : [];
   if (!ok) return wizShow({h: 'That file can’t be read', sub: 'Choose the file of suggested relatives.', btns: [['Close', wizClose, 'pri']]});
-  const fresh = Object.fromEntries(Object.entries(d.people || {}).filter(([i]) => !maybes[i])), n = Object.keys(fresh).length;
+  const fresh = Object.fromEntries(Object.entries(d.people || {}).filter(([i]) => !maybes[i])), n = Object.keys(fresh).length, nc = Object.values(fresh).filter(isCheck).length, np = n - nc;
   if (n && maybeErr) return rulesNote();
-  wizShow({h: 'Load suggested relatives?', sub: [add.length && `${add.map(p => p.name).join(', ')} will be added to the family tree itself.`, n ? `${n} people will go into Speculative Additions, where nothing counts until someone confirms it.` : 'The suggestions in this file are already loaded.'].filter(Boolean).join(' '), btns: [['Cancel', wizClose], ['Load them', async () => {
+  wizShow({h: 'Load suggested relatives?', sub: [add.length && `${add.map(p => p.name).join(', ')} will be added to the family tree itself.`, np && `${np} people will go into Speculative Additions, where nothing counts until someone confirms it.`, nc && `${nc} possible mistakes will be marked there. The family tree itself doesn’t change.`, !n && 'The suggestions in this file are already loaded.'].filter(Boolean).join(' '), btns: [['Cancel', wizClose], ['Load them', async () => {
     wizClose();
     try { if (n) await saveMaybes(fresh); } catch (e) { console.error(e); return setStatus('Couldn’t load the suggestions. Please try again.', true); }
     let k = 0; const next = () => { const p = add[k++]; if (!p) { wizClose(); return setSpec(!!openIds().length); } step(p); };
@@ -957,7 +968,7 @@ $('#menu').onclick = () => wizShow({h: 'Family tree', chips: [
   spec ? ['Back to the family tree', () => { wizClose(); setSpec(false); }] : ['Speculative Additions', () => { wizClose(); setSpec(true); }],
   ...(spec ? [] : [['Find duplicates', dupesOpen]]),
   ['Recent changes and undo', historyOpen],
-  ...(spec ? [['Ruled out', ruledOut]] : []),
+  ...(spec ? [['Ruled out or settled', ruledOut]] : []),
   ['Download a backup', () => { wizClose(); backupSave(); }],
   ['Load a backup', () => { wizClose(); $('#restore').click(); }],
   ['Load suggested relatives', () => { wizClose(); $('#restore').click(); }],
