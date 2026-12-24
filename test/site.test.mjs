@@ -174,6 +174,13 @@ await step('ruling someone out, putting them back, and undoing a confirmation', 
   await dad.locator('#specBtn').click(); await card(dad, 'Joe').waitFor(); await dad.screenshot({ path: `${out}/phone-spec.png` }); await dad.locator('#specBtn').click(); await card(dad, 'Zoe').waitFor();
   await mum.click('#specBtn'); await card(mum, 'Moe').waitFor();
 });
+await step('a suggested parent stands above the person in the tree', async () => {
+  const people = { pa: { name: 'Pat Oak', sure: 2, order: 5, near: 'parent', nearName: 'Moe Oak', why: 'Named on a headstone', src: [], status: 'open' } };
+  await writeFile(`${out}/parent.json`, JSON.stringify({ familySuggestions: 1, people })); await mum.setInputFiles('#restore', `${out}/parent.json`); await mum.getByText('Load them').click();
+  await card(mum, 'Pat').waitFor(); const y = async n => parseFloat(await card(mum, n).evaluate(e => e.style.top)); assert.ok(await y('Pat') < await y('Moe'));
+  await tap(mum, 'Pat'); assert.match(await mum.locator('#card').innerText(), /Parent of Moe Oak/); await mum.locator('#card').getByText('Confirm').click(); await mum.locator('#wz .pri').click(); await card(dad, 'Pat').waitFor();
+  await tap(dad, 'Moe'); assert.deepEqual(await rel(dad, 'Child of'), ['Pat Oak']); await dad.keyboard.press('Escape'); await mum.click('#specBtn');
+});
 if (process.env.REAL) await step('the real files load', async () => {
   const base = '/mnt/project-files/family-tree-setup/'; await load(mum, JSON.parse(await readFile(base + 'family-tree-starting-data.json', 'utf8')).people);
   await mum.setInputFiles('#restore', base + 'suggested-relatives.json'); await mum.getByText('Load them').click();

@@ -31,7 +31,7 @@ Load more with **Menu, Load suggested relatives** and a file like this:
       "why": "Why they might be family", "src": [{"t": "Source", "u": "https://..."}],
       "sure": 1, "order": 1, "status": "open"}}}
 
-`near` is `child` or `partner` and says how they join someone in the tree; `parent`, `parent2` and `spouse`
+`near` is `child`, `partner` or `parent` and says how they join someone in the tree; `parent`, `parent2` and `spouse`
 point at other suggestions. `sure` is 1 (strong), 2 (possible) or 3 (same surname and area only).
 Suggestions already loaded are skipped. An `add` list holds people to put straight into the tree.
 Never commit a real file here: this repository is public.

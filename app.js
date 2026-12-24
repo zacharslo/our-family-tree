@@ -1,5 +1,5 @@
 import * as fb from './vendor/firebase.js';
-import { firebaseConfig, familyEmail } from './config.js?v=5';
+import { firebaseConfig, familyEmail } from './config.js?v=6';
 
 const $ = s => document.querySelector(s);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -798,20 +798,21 @@ function findMain(id, name) { if (id && remote[id]) return id; const n = plain(n
 function stateOf(id) { const m = maybes[id]; return !m ? '' : m.status === 'yes' && !findMain(m.main, m.name) ? 'open' : m.status; }
 const openIds = () => Object.keys(maybes).filter(i => stateOf(i) === 'open').sort((a, b) => maybes[a].sure - maybes[b].sure || maybes[a].order - maybes[b].order);
 function specPeople() {
-  const out = [], known = new Set(), node = i => 'm-' + i;
+  const out = [], known = new Set(), above = {}, node = i => 'm-' + i;
   const ref = i => { const s = i && stateOf(i); if (s === 'open') return node(i); if (s === 'yes') { const x = findMain(maybes[i].main, maybes[i].name); known.add(x); return x; } return ''; };
   openIds().forEach(i => {
     const m = maybes[i], p = {id: node(i), maybe: i, name: m.name, born: m.born, died: m.died, note: m.note}, at = findMain(m.nearId, m.nearName); if (m.maiden) p.maiden = m.maiden;
     let ps = [ref(m.parent), ref(m.parent2)].filter(Boolean), sp = ref(m.spouse);
     if (at && m.near === 'child') { known.add(at); ps = [at, ...ps.filter(x => x !== at)]; }
     if (at && m.near === 'partner') { known.add(at); sp = at; }
+    if (at && m.near === 'parent') { known.add(at); (above[at] = above[at] || []).push(node(i)); }
     if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (sp) p.spouse = sp;
     out.push(p);
   });
   // show the known relatives they join on to, and those relatives' parents, so it is clear where everyone fits
   inMain(() => {
     [...known].forEach(i => realParents(byId[i]).forEach(x => known.add(x.id)));
-    [...known].forEach(i => { const o = byId[i], p = {id: i, name: o.name, born: o.born, died: o.died, note: o.note}, ps = realParents(o).map(x => x.id).filter(x => known.has(x)); if (o.maiden) p.maiden = o.maiden; if (o.photos) p.photos = o.photos; if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (o.spouse && known.has(o.spouse)) { p.spouse = o.spouse; if (o.former) p.former = 1; } out.push(p); });
+    [...known].forEach(i => { const o = byId[i], p = {id: i, name: o.name, born: o.born, died: o.died, note: o.note}, ps = [...realParents(o).map(x => x.id).filter(x => known.has(x)), ...(above[i] || [])]; if (o.maiden) p.maiden = o.maiden; if (o.photos) p.photos = o.photos; if (ps.length) { p.parent = ps[0]; p.parent2 = ps[1] || '-'; } if (o.spouse && known.has(o.spouse)) { p.spouse = o.spouse; if (o.former) p.former = 1; } out.push(p); });
   });
   return out;
 }
@@ -841,7 +842,7 @@ function whyBlock(m) {
 }
 function fits(m) {
   const at = findMain(m.nearId, m.nearName), nm = i => i && maybes[i] ? maybes[i].name : '', on = at ? remote[at].name : m.nearName;
-  const t = [m.near === 'child' ? `Child of ${[on, nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : m.near === 'partner' ? `Partner of ${on}` : '', m.near !== 'child' && m.parent ? `Child of ${[nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : '', m.near !== 'partner' && m.spouse ? `Partner of ${nm(m.spouse)}` : ''].filter(Boolean);
+  const t = [m.near === 'child' ? `Child of ${[on, nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : m.near === 'partner' ? `Partner of ${on}` : m.near === 'parent' ? `Parent of ${on}` : '', m.near !== 'child' && m.parent ? `Child of ${[nm(m.parent), nm(m.parent2)].filter(Boolean).join(' and ')}` : '', m.near !== 'partner' && m.spouse ? `Partner of ${nm(m.spouse)}` : ''].filter(Boolean);
   return t.join('. ') || 'How they would connect is not known yet';
 }
 function specCard(p, keepCam) {
